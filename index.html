@@ -3,14 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Cozy Valley — Браузерная ферма</title>
+    <title>Cozy Valley — Полная версия</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div id="game-container">
         <canvas id="gameCanvas"></canvas>
 
-        <!-- Верхний HUD: Время, Деньги, Энергия -->
+        <!-- Верхняя панель: Кнопки меню + Время и Деньги -->
+        <div id="top-left-controls">
+            <button id="btn-open-craft" class="wood-btn" title="Крафт (C)">🔨 Крафт</button>
+            <button id="btn-open-social" class="wood-btn" title="Жители (N)">❤️ Жители</button>
+        </div>
+
         <div id="top-hud">
             <div class="hud-panel time-panel">
                 <div id="day-display">День 1 • Весна</div>
@@ -31,21 +36,73 @@
         <!-- Всплывающие уведомления -->
         <div id="toast-container"></div>
 
-        <!-- Магазин семян (модальное окно) -->
+        <!-- Мини-игра: Рыбалка -->
+        <div id="fishing-overlay" class="hidden">
+            <div class="fishing-box">
+                <div class="fishing-title">🎣 Тяни! Удерживай кнопку/Пробел</div>
+                <div class="fishing-track">
+                    <div id="fishing-bar"></div>
+                    <div id="fishing-fish">🐟</div>
+                </div>
+                <div class="fishing-progress-bg">
+                    <div id="fishing-progress-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Диалоговое окно NPC -->
+        <div id="dialogue-box" class="hidden">
+            <div class="dialogue-avatar" id="dialogue-avatar">👩</div>
+            <div class="dialogue-body">
+                <div class="dialogue-header">
+                    <span id="dialogue-name">Робин</span>
+                    <span id="dialogue-hearts">❤️❤️🤍🤍🤍</span>
+                </div>
+                <p id="dialogue-text">Привет! Отличный день для работы на ферме.</p>
+                <div class="dialogue-actions">
+                    <button id="btn-gift-npc" class="wood-btn small">🎁 Подарить предмет в руках</button>
+                    <button id="btn-close-dialogue" class="wood-btn small danger">Закрыть</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Модальное окно: Магазин семян -->
         <div id="shop-modal" class="modal hidden">
             <div class="modal-content">
                 <div class="modal-header">
                     <h2>Лавка Пьера — Семена</h2>
-                    <button id="close-shop" class="close-btn">✕</button>
+                    <button class="close-btn" data-close="shop-modal">✕</button>
                 </div>
                 <div id="shop-items"></div>
+            </div>
+        </div>
+
+        <!-- Модальное окно: Крафт -->
+        <div id="craft-modal" class="modal hidden">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>Верстак — Создание предметов</h2>
+                    <button class="close-btn" data-close="craft-modal">✕</button>
+                </div>
+                <div id="craft-items"></div>
+            </div>
+        </div>
+
+        <!-- Модальное окно: Отношения с жителями -->
+        <div id="social-modal" class="modal hidden">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>Жители долины</h2>
+                    <button class="close-btn" data-close="social-modal">✕</button>
+                </div>
+                <div id="social-list"></div>
             </div>
         </div>
 
         <!-- Нижний хотбар инвентаря -->
         <div id="hotbar"></div>
 
-        <!-- Мобильное управление (появляется на сенсорных экранах) -->
+        <!-- Мобильное управление -->
         <div id="mobile-controls">
             <div id="joystick-zone">
                 <div id="joystick-base">
