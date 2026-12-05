@@ -27,7 +27,45 @@ canvas {
     height: 100%;
 }
 
-/* HUD панели в стиле деревянных табличек */
+/* Верхние кнопки меню */
+#top-left-controls {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    display: flex;
+    gap: 8px;
+    z-index: 12;
+}
+
+.wood-btn {
+    background: linear-gradient(180deg, #f5d6a7 0%, #e5b87b 100%);
+    border: 3px solid #6e3b1e;
+    border-radius: 10px;
+    padding: 8px 12px;
+    color: #4a2511;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #3d1e0d, 0 5px 10px rgba(0,0,0,0.3);
+    transition: transform 0.08s;
+}
+
+.wood-btn:active {
+    transform: translateY(2px);
+}
+
+.wood-btn.small {
+    padding: 5px 10px;
+    font-size: 13px;
+}
+
+.wood-btn.danger {
+    background: #e74c3c;
+    color: #fff;
+    border-color: #922b21;
+}
+
+/* HUD панели */
 #top-hud {
     position: absolute;
     top: 14px;
@@ -47,7 +85,7 @@ canvas {
     font-weight: 700;
     box-shadow: 0 4px 0 #3d1e0d, 0 6px 12px rgba(0,0,0,0.35);
     text-align: right;
-    min-width: 150px;
+    min-width: 145px;
 }
 
 #day-display {
@@ -76,10 +114,10 @@ canvas {
 /* Шкала энергии */
 #energy-bar-container {
     position: absolute;
-    bottom: 20px;
+    bottom: 24px;
     right: 16px;
-    width: 26px;
-    height: 130px;
+    width: 24px;
+    height: 125px;
     background: #3d1e0d;
     border: 3px solid #6e3b1e;
     border-radius: 13px;
@@ -101,7 +139,7 @@ canvas {
 
 #energy-label {
     position: absolute;
-    bottom: -22px;
+    bottom: -21px;
     left: 50%;
     transform: translateX(-50%);
     font-size: 14px;
@@ -110,12 +148,12 @@ canvas {
 /* Хотбар */
 #hotbar {
     position: absolute;
-    bottom: 16px;
+    bottom: 14px;
     left: 50%;
     transform: translateX(-50%);
     display: flex;
-    gap: 6px;
-    background: rgba(110, 59, 30, 0.9);
+    gap: 5px;
+    background: rgba(110, 59, 30, 0.92);
     padding: 6px;
     border-radius: 12px;
     border: 3px solid #4a2511;
@@ -125,8 +163,8 @@ canvas {
 
 .slot {
     position: relative;
-    width: 50px;
-    height: 50px;
+    width: 46px;
+    height: 46px;
     background: #f3d5a5;
     border: 2px solid #8c5230;
     border-radius: 8px;
@@ -145,7 +183,7 @@ canvas {
 }
 
 .slot-icon {
-    font-size: 24px;
+    font-size: 22px;
     line-height: 1;
 }
 
@@ -170,8 +208,8 @@ canvas {
 /* Уведомления */
 #toast-container {
     position: absolute;
-    top: 16px;
-    left: 16px;
+    top: 64px;
+    left: 14px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -180,12 +218,12 @@ canvas {
 }
 
 .toast {
-    background: rgba(61, 30, 13, 0.9);
+    background: rgba(61, 30, 13, 0.92);
     color: #fff3dc;
-    padding: 8px 14px;
+    padding: 7px 13px;
     border-radius: 8px;
     border-left: 4px solid #f1c40f;
-    font-size: 14px;
+    font-size: 13px;
     animation: fadeInOut 2.5s forwards;
 }
 
@@ -196,7 +234,135 @@ canvas {
     100% { opacity: 0; }
 }
 
-/* Модальное окно магазина */
+/* Мини-игра рыбалки */
+#fishing-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 25;
+}
+
+.fishing-box {
+    background: #f5d6a7;
+    border: 4px solid #6e3b1e;
+    border-radius: 14px;
+    padding: 16px 22px;
+    text-align: center;
+    color: #4a2511;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+}
+
+.fishing-title {
+    font-weight: 800;
+    margin-bottom: 12px;
+    font-size: 15px;
+}
+
+.fishing-track {
+    position: relative;
+    width: 44px;
+    height: 220px;
+    margin: 0 auto 12px;
+    background: linear-gradient(180deg, #3498db, #1b4f72);
+    border: 3px solid #4a2511;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+#fishing-bar {
+    position: absolute;
+    left: 2px;
+    width: 34px;
+    height: 62px;
+    background: rgba(46, 204, 113, 0.78);
+    border: 2px solid #1e8449;
+    border-radius: 6px;
+}
+
+#fishing-fish {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 22px;
+    line-height: 1;
+}
+
+.fishing-progress-bg {
+    width: 180px;
+    height: 14px;
+    background: #3d1e0d;
+    border-radius: 7px;
+    overflow: hidden;
+    border: 2px solid #6e3b1e;
+}
+
+#fishing-progress-fill {
+    width: 35%;
+    height: 100%;
+    background: #f1c40f;
+}
+
+/* Диалог NPC */
+#dialogue-box {
+    position: absolute;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 92%;
+    max-width: 540px;
+    background: #f5d6a7;
+    border: 4px solid #6e3b1e;
+    border-radius: 14px;
+    padding: 14px;
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    z-index: 28;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    color: #4a2511;
+}
+
+.dialogue-avatar {
+    width: 64px;
+    height: 64px;
+    background: #fff3dc;
+    border: 3px solid #8c5230;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 38px;
+    flex-shrink: 0;
+}
+
+.dialogue-body {
+    flex: 1;
+}
+
+.dialogue-header {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 800;
+    margin-bottom: 6px;
+    font-size: 16px;
+}
+
+#dialogue-text {
+    font-size: 14px;
+    margin-bottom: 10px;
+    line-height: 1.35;
+}
+
+.dialogue-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Модальные окна */
 .modal {
     position: absolute;
     inset: 0;
@@ -207,16 +373,18 @@ canvas {
     z-index: 30;
 }
 
-.modal.hidden {
-    display: none;
+.hidden {
+    display: none !important;
 }
 
 .modal-content {
     background: #f5d6a7;
     border: 4px solid #6e3b1e;
     border-radius: 14px;
-    width: 90%;
-    max-width: 420px;
+    width: 92%;
+    max-width: 440px;
+    max-height: 82vh;
+    overflow-y: auto;
     padding: 18px;
     color: #4a2511;
     box-shadow: 0 10px 25px rgba(0,0,0,0.5);
@@ -257,7 +425,7 @@ canvas {
     background: #27ae60;
     color: white;
     border: none;
-    padding: 6px 12px;
+    padding: 7px 12px;
     border-radius: 6px;
     font-weight: bold;
     cursor: pointer;
@@ -278,8 +446,8 @@ canvas {
         display: block;
     }
     .slot {
-        width: 42px;
-        height: 42px;
+        width: 38px;
+        height: 38px;
     }
     .slot-key {
         display: none;
@@ -288,10 +456,10 @@ canvas {
 
 #joystick-zone {
     position: absolute;
-    bottom: 24px;
-    left: 24px;
-    width: 110px;
-    height: 110px;
+    bottom: 22px;
+    left: 20px;
+    width: 105px;
+    height: 105px;
     z-index: 15;
 }
 
@@ -299,39 +467,38 @@ canvas {
     width: 100%;
     height: 100%;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.22);
     border: 2px solid rgba(255, 255, 255, 0.45);
     position: relative;
 }
 
 #joystick-stick {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
-    background: rgba(245, 214, 167, 0.85);
+    background: rgba(245, 214, 167, 0.88);
     border: 2px solid #6e3b1e;
     position: absolute;
-    top: 30px;
-    left: 30px;
-    transition: transform 0.05s linear;
+    top: 28px;
+    left: 28px;
 }
 
 #action-buttons {
     position: absolute;
-    bottom: 24px;
-    right: 54px;
+    bottom: 22px;
+    right: 48px;
     display: flex;
-    gap: 12px;
+    gap: 10px;
     z-index: 15;
 }
 
 .mobile-btn {
-    width: 58px;
-    height: 58px;
+    width: 54px;
+    height: 54px;
     border-radius: 50%;
     border: 3px solid #6e3b1e;
     background: #f5d6a7;
-    font-size: 24px;
+    font-size: 22px;
     box-shadow: 0 4px 10px rgba(0,0,0,0.4);
 }
 
