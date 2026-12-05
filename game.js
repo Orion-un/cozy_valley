@@ -39,11 +39,11 @@ const CROPS = {
     }
 };
 
-// Справочник рыб
+// Более спокойный справочник рыб
 const FISH_TYPES = [
-    { id: 'fish_carp', name: 'Карп', sellPrice: 40, icon: '🐟', difficulty: 1.2 },
-    { id: 'fish_trout', name: 'Форель', sellPrice: 75, icon: '🐠', difficulty: 1.8 },
-    { id: 'fish_catfish', name: 'Золотой сом', sellPrice: 150, icon: '🐡', difficulty: 2.5 }
+    { id: 'fish_carp', name: 'Карп', sellPrice: 45, icon: '🐟', difficulty: 0.75 },
+    { id: 'fish_trout', name: 'Форель', sellPrice: 80, icon: '🐠', difficulty: 1.05 },
+    { id: 'fish_catfish', name: 'Золотой сом', sellPrice: 150, icon: '🐡', difficulty: 1.35 }
 ];
 
 // Рецепты крафта
@@ -467,48 +467,57 @@ function interact() {
 function startFishing(c, r) {
     fishing.active = true;
     fishing.holding = false;
-    fishing.barY = 120;
+    fishing.barY = 110;
     fishing.barVel = 0;
-    fishing.fishY = 100;
-    fishing.fishTargetY = 50;
-    fishing.progress = 35;
+    fishing.fishY = 115;
+    fishing.fishTargetY = 115;
+    fishing.progress = 45;
     fishing.currentFish = FISH_TYPES[Math.floor(Math.random() * FISH_TYPES.length)];
     fishing.bobberPos = { x: c * TILE_SIZE + 24, y: r * TILE_SIZE + 24 };
 
+    const barEl = document.getElementById('fishing-bar');
+    barEl.style.height = '92px';
     document.getElementById('fishing-overlay').classList.remove('hidden');
 }
 
 function updateFishing() {
     if (!fishing.active) return;
 
-    // Физика зелёной шкалы
+    // Плавная физика зелёной шкалы без резких рывков
     if (fishing.holding) {
-        fishing.barVel -= 0.55;
+        fishing.barVel -= 0.34;
     } else {
-        fishing.barVel += 0.45;
+        fishing.barVel += 0.26;
     }
-    fishing.barVel *= 0.92;
+    fishing.barVel *= 0.88;
     fishing.barY += fishing.barVel;
 
-    if (fishing.barY < 0) { fishing.barY = 0; fishing.barVel = 0; }
-    if (fishing.barY > 152) { fishing.barY = 152; fishing.barVel = -fishing.barVel * 0.4; }
+    const maxBarY = 220 - 92; // высота трека минус высота шкалы
+    if (fishing.barY < 0) {
+        fishing.barY = 0;
+        fishing.barVel = 0;
+    }
+    if (fishing.barY > maxBarY) {
+        fishing.barY = maxBarY;
+        fishing.barVel = -fishing.barVel * 0.25;
+    }
 
-    // Движение рыбы
-    if (Math.random() < 0.04) {
-        fishing.fishTargetY = Math.random() * 185;
+    // Более плавное перемещение рыбки
+    if (Math.random() < 0.022) {
+        fishing.fishTargetY = 10 + Math.random() * 175;
     }
     const diff = fishing.fishTargetY - fishing.fishY;
     fishing.fishY += Math.sign(diff) * Math.min(Math.abs(diff), fishing.currentFish.difficulty);
 
-    // Проверка попадания рыбы в зелёную зону
+    // Проверка нахождения рыбки в зелёной зоне (высота шкалы 92px)
     const barTop = fishing.barY;
-    const barBottom = fishing.barY + 62;
-    const fishCenter = fishing.fishY + 12;
+    const barBottom = fishing.barY + 92;
+    const fishCenter = fishing.fishY + 11;
 
     if (fishCenter >= barTop && fishCenter <= barBottom) {
-        fishing.progress += 0.45;
+        fishing.progress += 0.75;
     } else {
-        fishing.progress -= 0.35;
+        fishing.progress -= 0.18;
     }
 
     document.getElementById('fishing-bar').style.top = `${fishing.barY}px`;
