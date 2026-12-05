@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cozy Valley — Браузерная ферма</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Верхний HUD: Время, Деньги, Энергия -->
+        <div id="top-hud">
+            <div class="hud-panel time-panel">
+                <div id="day-display">День 1 • Весна</div>
+                <div id="time-display">06:00</div>
+            </div>
+            <div class="hud-panel money-panel">
+                <span class="coin-icon">●</span>
+                <span id="money-display">500</span> з.
+            </div>
+        </div>
+
+        <!-- Правая шкала энергии -->
+        <div id="energy-bar-container" title="Энергия">
+            <div id="energy-fill"></div>
+            <span id="energy-label">⚡</span>
+        </div>
+
+        <!-- Всплывающие уведомления -->
+        <div id="toast-container"></div>
+
+        <!-- Магазин семян (модальное окно) -->
+        <div id="shop-modal" class="modal hidden">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>Лавка Пьера — Семена</h2>
+                    <button id="close-shop" class="close-btn">✕</button>
+                </div>
+                <div id="shop-items"></div>
+            </div>
+        </div>
+
+        <!-- Нижний хотбар инвентаря -->
+        <div id="hotbar"></div>
+
+        <!-- Мобильное управление (появляется на сенсорных экранах) -->
+        <div id="mobile-controls">
+            <div id="joystick-zone">
+                <div id="joystick-base">
+                    <div id="joystick-stick"></div>
+                </div>
+            </div>
+            <div id="action-buttons">
+                <button id="btn-interact" class="mobile-btn">✋</button>
+                <button id="btn-use" class="mobile-btn primary">🔨</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>

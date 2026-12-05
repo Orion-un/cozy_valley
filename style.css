@@ -1,0 +1,340 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+body, html {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #1e272e;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+#game-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* HUD панели в стиле деревянных табличек */
+#top-hud {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 10;
+}
+
+.hud-panel {
+    background: linear-gradient(180deg, #f5d6a7 0%, #e5b87b 100%);
+    border: 3px solid #6e3b1e;
+    border-radius: 10px;
+    padding: 8px 14px;
+    color: #4a2511;
+    font-weight: 700;
+    box-shadow: 0 4px 0 #3d1e0d, 0 6px 12px rgba(0,0,0,0.35);
+    text-align: right;
+    min-width: 150px;
+}
+
+#day-display {
+    font-size: 13px;
+    opacity: 0.85;
+}
+
+#time-display {
+    font-size: 20px;
+    letter-spacing: 1px;
+}
+
+.money-panel {
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.coin-icon {
+    color: #f1c40f;
+    text-shadow: 0 1px 1px #7f6000;
+}
+
+/* Шкала энергии */
+#energy-bar-container {
+    position: absolute;
+    bottom: 20px;
+    right: 16px;
+    width: 26px;
+    height: 130px;
+    background: #3d1e0d;
+    border: 3px solid #6e3b1e;
+    border-radius: 13px;
+    padding: 2px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    z-index: 10;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+}
+
+#energy-fill {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(180deg, #2ecc71, #27ae60);
+    border-radius: 9px;
+    transition: height 0.2s ease, background 0.3s ease;
+}
+
+#energy-label {
+    position: absolute;
+    bottom: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 14px;
+}
+
+/* Хотбар */
+#hotbar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    background: rgba(110, 59, 30, 0.9);
+    padding: 6px;
+    border-radius: 12px;
+    border: 3px solid #4a2511;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+    z-index: 10;
+}
+
+.slot {
+    position: relative;
+    width: 50px;
+    height: 50px;
+    background: #f3d5a5;
+    border: 2px solid #8c5230;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.1s ease;
+}
+
+.slot.active {
+    border: 3px solid #e74c3c;
+    background: #fff3dc;
+    transform: translateY(-4px);
+}
+
+.slot-icon {
+    font-size: 24px;
+    line-height: 1;
+}
+
+.slot-count {
+    position: absolute;
+    bottom: 2px;
+    right: 4px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #4a2511;
+}
+
+.slot-key {
+    position: absolute;
+    top: 2px;
+    left: 4px;
+    font-size: 10px;
+    color: #8c5230;
+    font-weight: bold;
+}
+
+/* Уведомления */
+#toast-container {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 20;
+    pointer-events: none;
+}
+
+.toast {
+    background: rgba(61, 30, 13, 0.9);
+    color: #fff3dc;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border-left: 4px solid #f1c40f;
+    font-size: 14px;
+    animation: fadeInOut 2.5s forwards;
+}
+
+@keyframes fadeInOut {
+    0% { opacity: 0; transform: translateX(-10px); }
+    15% { opacity: 1; transform: translateX(0); }
+    85% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* Модальное окно магазина */
+.modal {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 30;
+}
+
+.modal.hidden {
+    display: none;
+}
+
+.modal-content {
+    background: #f5d6a7;
+    border: 4px solid #6e3b1e;
+    border-radius: 14px;
+    width: 90%;
+    max-width: 420px;
+    padding: 18px;
+    color: #4a2511;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #c99a5b;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+}
+
+.close-btn {
+    background: #e74c3c;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.shop-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #fff3dc;
+    padding: 10px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    border: 1px solid #c99a5b;
+}
+
+.buy-btn {
+    background: #27ae60;
+    color: white;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.buy-btn:disabled {
+    background: #95a5a6;
+    cursor: not-allowed;
+}
+
+/* Мобильное управление */
+#mobile-controls {
+    display: none;
+}
+
+@media (pointer: coarse), (max-width: 850px) {
+    #mobile-controls {
+        display: block;
+    }
+    .slot {
+        width: 42px;
+        height: 42px;
+    }
+    .slot-key {
+        display: none;
+    }
+}
+
+#joystick-zone {
+    position: absolute;
+    bottom: 24px;
+    left: 24px;
+    width: 110px;
+    height: 110px;
+    z-index: 15;
+}
+
+#joystick-base {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    position: relative;
+}
+
+#joystick-stick {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: rgba(245, 214, 167, 0.85);
+    border: 2px solid #6e3b1e;
+    position: absolute;
+    top: 30px;
+    left: 30px;
+    transition: transform 0.05s linear;
+}
+
+#action-buttons {
+    position: absolute;
+    bottom: 24px;
+    right: 54px;
+    display: flex;
+    gap: 12px;
+    z-index: 15;
+}
+
+.mobile-btn {
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    border: 3px solid #6e3b1e;
+    background: #f5d6a7;
+    font-size: 24px;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+}
+
+.mobile-btn.primary {
+    background: #f39c12;
+}
