@@ -39,12 +39,19 @@ const CROPS = {
     }
 };
 
-// Более спокойный справочник рыб
-const FISH_TYPES = [
-    { id: 'fish_carp', name: 'Карп', sellPrice: 45, icon: '🐟', difficulty: 0.75 },
-    { id: 'fish_trout', name: 'Форель', sellPrice: 80, icon: '🐠', difficulty: 1.05 },
-    { id: 'fish_catfish', name: 'Золотой сом', sellPrice: 150, icon: '🐡', difficulty: 1.35 }
-];
+// Справочник рыб по локациям
+const FISH_BY_LOCATION = {
+    farm: [
+        { id: 'fish_carp', name: 'Карп', sellPrice: 45, icon: '🐟', difficulty: 0.75 },
+        { id: 'fish_trout', name: 'Форель', sellPrice: 80, icon: '🐠', difficulty: 1.05 },
+        { id: 'fish_catfish', name: 'Золотой сом', sellPrice: 150, icon: '🐡', difficulty: 1.35 }
+    ],
+    beach: [
+        { id: 'fish_seabass', name: 'Морской окунь', sellPrice: 85, icon: '🐟', difficulty: 0.95 },
+        { id: 'fish_crab', name: 'Тропический краб', sellPrice: 120, icon: '🦀', difficulty: 1.2 },
+        { id: 'fish_catfish', name: 'Золотой сом', sellPrice: 150, icon: '🐡', difficulty: 1.35 }
+    ]
+};
 
 // Рецепты крафта
 const CRAFT_RECIPES = [
@@ -76,6 +83,7 @@ const CRAFT_RECIPES = [
 
 // Начальное состояние игры
 let state = {
+    location: 'farm', // 'farm' | 'beach'
     day: 1,
     minutes: 360,
     money: 500,
@@ -103,6 +111,7 @@ let state = {
     },
     farmTiles: {},
     placedObjects: {},
+    beachForage: [], // { id, c, r, kind: 'shell' | 'starfish' }
     trees: [],
     npcs: [
         {
@@ -112,6 +121,7 @@ let state = {
             hairColor: '#d35400',
             shirtColor: '#e67e22',
             pantsColor: '#2c3e50',
+            location: 'farm',
             x: 20 * TILE_SIZE,
             y: 12 * TILE_SIZE,
             dir: 'down',
@@ -135,8 +145,9 @@ let state = {
             hairColor: '#8e44ad',
             shirtColor: '#34495e',
             pantsColor: '#1f2d3d',
-            x: 26 * TILE_SIZE,
-            y: 15 * TILE_SIZE,
+            location: 'beach',
+            x: 16 * TILE_SIZE,
+            y: 13 * TILE_SIZE,
             dir: 'down',
             walkFrame: 0,
             hearts: 1,
@@ -146,9 +157,9 @@ let state = {
             vx: 0,
             vy: 0,
             quotes: [
-                'Возле пруда сегодня отличный клёв, попробуй закинуть удочку!',
-                'Иногда мне хочется исследовать самые дальние уголки долины.',
-                'О, привет! Принёс что-нибудь интересное с фермы?'
+                'На пляже часто попадаются красивые ракушки и морские звёзды!',
+                'Шум морских волн помогает отдохнуть после долгого дня на грядках.',
+                'О, привет! Принёс что-нибудь интересное с фермы или берега?'
             ]
         }
     ]
@@ -177,6 +188,9 @@ function spawnParticles(x, y, type) {
         } else if (type === 'plant') {
             color = '#58d68d';
             size = 3.5;
+        } else if (type === 'sand') {
+            color = Math.random() > 0.4 ? '#f9e79f' : '#f4d03f';
+            size = 3.5;
         }
 
         particles.push({
@@ -197,7 +211,7 @@ function updateAndDrawParticles() {
         const p = particles[i];
         p.x += p.vx;
         p.y += p.vy;
-        p.vy += 0.12; // лёгкая гравитация
+        p.vy += 0.12;
         p.life -= 1;
 
         if (p.life <= 0) {
@@ -224,33 +238,61 @@ let fishing = {
     fishY: 115,
     fishTargetY: 115,
     progress: 45,
-    currentFish: FISH_TYPES[0],
+    currentFish: FISH_BY_LOCATION.farm[0],
     bobberPos: null
 };
 
 let activeNpc = null;
 
-// Карта: 0 = трава, 1 = вода, 2 = тропинка, 3 = песок
-const baseMap = [];
-// Декоративные цветы и травинки по координатам
+// Карты: 0 = трава, 1 = вода, 2 = тропинка, 3 = песок
+const farmMap = [];
+const beachMap = [];
 const decorMap = {};
+let transitionCooldown = 0;
+
+function spawnBeachForage() {
+    const spots = [
+        [7, 11, 'shell'], [11, 14, 'starfish'], [15, 11, 'shell'],
+        [19, 15, 'starfish'], [23, 12, 'shell'], [26, 16, 'starfish'],
+        [9, 18, 'shell'], [17, 19, 'starfish'], [24, 19, 'shell']
+    ];
+    state.beachForage = spots.map(([c, r, kind], idx) => ({
+        id: `forage_${idx}_${c}_${r}`,
+        c,
+        r,
+        kind
+    }));
+}
 
 function initMap() {
     for (let r = 0; r < MAP_ROWS; r++) {
-        baseMap[r] = [];
+        farmMap[r] = [];
+        beachMap[r] = [];
         for (let c = 0; c < MAP_COLS; c++) {
+            // Карта фермы
             if (r >= MAP_ROWS - 3 || (r > 15 && c > 27 && c < 34 && r < 22)) {
-                baseMap[r][c] = 1;
-            } else if (r === MAP_ROWS - 4 || (r >= 14 && r <= 23 && c >= 26 && c <= 35 && baseMap[r][c] !== 1)) {
-                baseMap[r][c] = 3;
-            } else if ((c === 14 && r >= 8 && r <= 16) || (r === 12 && c >= 10 && c <= 23)) {
-                baseMap[r][c] = 2;
+                farmMap[r][c] = 1;
+            } else if (r === MAP_ROWS - 4 || (r >= 14 && r <= 23 && c >= 26 && c <= 35 && farmMap[r][c] !== 1)) {
+                farmMap[r][c] = 3;
+            } else if ((c === 14 && r >= 8 && r <= 16) || (r === 12 && c >= 10 && c <= MAP_COLS - 1)) {
+                farmMap[r][c] = 2;
             } else {
-                baseMap[r][c] = 0;
+                farmMap[r][c] = 0;
             }
 
-            // Случайный декор на траве (цветы или пучки)
-            if (baseMap[r][c] === 0 && !((c >= 12 && c <= 16 && r >= 4 && r <= 8))) {
+            // Карта пляжа: верхняя часть — тропинка/трава, середина — пляж, низ — море
+            if (r >= MAP_ROWS - 6) {
+                beachMap[r][c] = 1;
+            } else if (r >= 8 && r < MAP_ROWS - 6) {
+                beachMap[r][c] = 3;
+            } else if (r === 12 && c <= 14) {
+                beachMap[r][c] = 2;
+            } else {
+                beachMap[r][c] = 0;
+            }
+
+            // Декор на траве фермы
+            if (farmMap[r][c] === 0 && !((c >= 12 && c <= 16 && r >= 4 && r <= 8))) {
                 const seed = (r * 31 + c * 17) % 19;
                 if (seed === 0) decorMap[`${c},${r}`] = { kind: 'flower', petal: '#ff7675', ox: 14, oy: 20 };
                 else if (seed === 4) decorMap[`${c},${r}`] = { kind: 'flower', petal: '#ffeaa7', ox: 30, oy: 15 };
@@ -271,6 +313,31 @@ function initMap() {
         shake: 0,
         swayOffset: Math.random() * Math.PI * 2
     }));
+
+    spawnBeachForage();
+}
+
+function getCurrentMap() {
+    return state.location === 'beach' ? beachMap : farmMap;
+}
+
+function switchLocation(targetLoc) {
+    if (transitionCooldown > 0 || state.location === targetLoc) return;
+    transitionCooldown = 35;
+    state.location = targetLoc;
+
+    if (targetLoc === 'beach') {
+        state.player.x = 2 * TILE_SIZE;
+        state.player.y = 12 * TILE_SIZE;
+        state.player.dir = 'right';
+        showToast('Вы пришли на Солнечный пляж!');
+    } else {
+        state.player.x = (MAP_COLS - 3) * TILE_SIZE;
+        state.player.y = 12 * TILE_SIZE;
+        state.player.dir = 'left';
+        showToast('Вы вернулись на ферму.');
+    }
+    saveGame();
 }
 
 const BUILDINGS = {
@@ -287,6 +354,10 @@ function loadGame() {
             state = {
                 ...state,
                 ...parsed,
+                location: parsed.location || 'farm',
+                beachForage: Array.isArray(parsed.beachForage) && parsed.beachForage.length > 0
+                    ? parsed.beachForage
+                    : state.beachForage,
                 player: { ...state.player, ...(parsed.player || {}), actionTimer: 0 }
             };
         } catch (e) {
@@ -362,6 +433,7 @@ function getTargetTile() {
 }
 
 function isBlocked(nextX, nextY, ignoreNpcs = false) {
+    const map = getCurrentMap();
     const pad = 11;
     const corners = [
         [nextX + pad, nextY + 22],
@@ -374,27 +446,31 @@ function isBlocked(nextX, nextY, ignoreNpcs = false) {
         const c = Math.floor(px / TILE_SIZE);
         const r = Math.floor(py / TILE_SIZE);
         if (c < 0 || r < 0 || c >= MAP_COLS || r >= MAP_ROWS) return true;
-        if (baseMap[r][c] === 1) return true;
+        if (map[r][c] === 1) return true;
 
-        const h = BUILDINGS.house;
-        if (c >= h.c && c < h.c + h.w && r >= h.r && r < h.r + h.h) return true;
+        if (state.location === 'farm') {
+            const h = BUILDINGS.house;
+            if (c >= h.c && c < h.c + h.w && r >= h.r && r < h.r + h.h) return true;
 
-        const sb = BUILDINGS.shippingBin;
-        if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) return true;
+            const sb = BUILDINGS.shippingBin;
+            if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) return true;
 
-        const st = BUILDINGS.shopStall;
-        if (c >= st.c && c < st.c + st.w && r >= st.r && r < st.r + st.h) return true;
+            const st = BUILDINGS.shopStall;
+            if (c >= st.c && c < st.c + st.w && r >= st.r && r < st.r + st.h) return true;
 
-        for (const t of state.trees) {
-            if (t.regrowDays === 0 && t.c === c && t.r === r) return true;
+            for (const t of state.trees) {
+                if (t.regrowDays === 0 && t.c === c && t.r === r) return true;
+            }
+
+            if (state.placedObjects[`${c},${r}`]) return true;
         }
-
-        if (state.placedObjects[`${c},${r}`]) return true;
     }
 
     if (!ignoreNpcs) {
         for (const npc of state.npcs) {
-            if (Math.hypot(nextX - npc.x, nextY - npc.y) < 32) return true;
+            if (npc.location === state.location && Math.hypot(nextX - npc.x, nextY - npc.y) < 32) {
+                return true;
+            }
         }
     }
 
@@ -406,10 +482,32 @@ function triggerActionAnim(toolId) {
     state.player.activeToolId = toolId;
 }
 
+function collectForageAt(c, r) {
+    if (state.location !== 'beach') return false;
+    const idx = state.beachForage.findIndex(f => Math.abs(f.c - c) <= 1 && Math.abs(f.r - r) <= 1);
+    if (idx === -1) return false;
+
+    const found = state.beachForage[idx];
+    const itemInfo = found.kind === 'starfish'
+        ? { id: 'forage_starfish', name: 'Морская звезда', type: 'forage', sellPrice: 95, icon: '⭐', count: 1 }
+        : { id: 'forage_shell', name: 'Ракушка', type: 'forage', sellPrice: 60, icon: '🐚', count: 1 };
+
+    if (addItem(itemInfo)) {
+        triggerActionAnim('hand');
+        spawnParticles(found.c * TILE_SIZE + 24, found.r * TILE_SIZE + 24, 'sand');
+        state.beachForage.splice(idx, 1);
+        showToast(`Найдено: ${itemInfo.name} ${itemInfo.icon}`);
+        saveGame();
+        return true;
+    }
+    return false;
+}
+
 // Использование инструмента / предмета
 function useCurrentTool() {
     if (fishing.active) return;
 
+    const map = getCurrentMap();
     const { c, r } = getTargetTile();
     if (c < 0 || r < 0 || c >= MAP_COLS || r >= MAP_ROWS) return;
 
@@ -419,29 +517,34 @@ function useCurrentTool() {
     const tileCenterX = c * TILE_SIZE + TILE_SIZE / 2;
     const tileCenterY = r * TILE_SIZE + TILE_SIZE / 2;
 
-    // Продажа у ящика отгрузки
-    const sb = BUILDINGS.shippingBin;
-    if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) {
-        if (item && (item.type === 'crop' || item.type === 'fish')) {
-            const total = item.sellPrice * item.count;
-            state.money += total;
-            triggerActionAnim('hand');
-            showToast(`Продано: ${item.name} (+${total} з.)`);
-            state.inventory[state.selectedSlot] = null;
-            renderHotbar();
-            updateHUD();
-            saveGame();
-        } else {
-            showToast('Возьмите урожай или рыбу, чтобы продать!');
+    // Подбор ракушек/звёзд на пляже
+    if (collectForageAt(c, r)) return;
+
+    // Продажа у ящика отгрузки на ферме
+    if (state.location === 'farm') {
+        const sb = BUILDINGS.shippingBin;
+        if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) {
+            if (item && (item.type === 'crop' || item.type === 'fish' || item.type === 'forage')) {
+                const total = item.sellPrice * item.count;
+                state.money += total;
+                triggerActionAnim('hand');
+                showToast(`Продано: ${item.name} (+${total} з.)`);
+                state.inventory[state.selectedSlot] = null;
+                renderHotbar();
+                updateHUD();
+                saveGame();
+            } else {
+                showToast('Возьмите урожай, рыбу или ракушки, чтобы продать!');
+            }
+            return;
         }
-        return;
     }
 
     if (!item) return;
 
-    // 1. Мотыга
+    // 1. Мотыга (только на ферме)
     if (item.id === 'hoe') {
-        if (baseMap[r][c] === 0 && !tile && !state.placedObjects[key]) {
+        if (state.location === 'farm' && map[r][c] === 0 && !tile && !state.placedObjects[key]) {
             if (!spendEnergy(3)) return;
             triggerActionAnim('hoe');
             state.farmTiles[key] = { tilled: true, watered: false, crop: null, daysGrown: 0 };
@@ -449,8 +552,8 @@ function useCurrentTool() {
             spawnParticles(tileCenterX, tileCenterY, 'dirt');
         }
     }
-    // 2. Топор
-    else if (item.id === 'axe') {
+    // 2. Топор (только на ферме)
+    else if (item.id === 'axe' && state.location === 'farm') {
         const tree = state.trees.find(t => t.c === c && t.r === r && t.regrowDays === 0);
         if (tree) {
             if (!spendEnergy(4)) return;
@@ -472,16 +575,16 @@ function useCurrentTool() {
     }
     // 3. Лейка
     else if (item.id === 'can') {
-        if (tile && tile.tilled && !tile.watered) {
+        if (state.location === 'farm' && tile && tile.tilled && !tile.watered) {
             if (!spendEnergy(2)) return;
             triggerActionAnim('can');
             tile.watered = true;
             spawnParticles(tileCenterX, tileCenterY - 6, 'water');
         }
     }
-    // 4. Удочка
+    // 4. Удочка (на ферме и на пляже)
     else if (item.id === 'rod') {
-        if (baseMap[r][c] === 1) {
+        if (map[r][c] === 1) {
             if (!spendEnergy(5)) return;
             triggerActionAnim('rod');
             startFishing(c, r);
@@ -491,7 +594,7 @@ function useCurrentTool() {
     }
     // 5. Семена
     else if (item.type === 'seed') {
-        if (tile && tile.tilled && !tile.crop) {
+        if (state.location === 'farm' && tile && tile.tilled && !tile.crop) {
             triggerActionAnim('seed');
             tile.crop = item.crop;
             tile.daysGrown = 0;
@@ -501,7 +604,7 @@ function useCurrentTool() {
     }
     // 6. Размещаемые крафт-объекты
     else if (item.type === 'placeable') {
-        if ((baseMap[r][c] === 0 || baseMap[r][c] === 3) && !tile && !state.placedObjects[key]) {
+        if (state.location === 'farm' && (map[r][c] === 0 || map[r][c] === 3) && !tile && !state.placedObjects[key]) {
             triggerActionAnim('hand');
             state.placedObjects[key] = item.placeType;
             spawnParticles(tileCenterX, tileCenterY, 'wood');
@@ -521,13 +624,17 @@ function interact() {
     const key = `${c},${r}`;
     const tile = state.farmTiles[key];
 
-    const nearbyNpc = state.npcs.find(npc => Math.hypot(npc.x - state.player.x, npc.y - state.player.y) < 68);
+    const nearbyNpc = state.npcs.find(
+        npc => npc.location === state.location && Math.hypot(npc.x - state.player.x, npc.y - state.player.y) < 68
+    );
     if (nearbyNpc) {
         openDialogue(nearbyNpc);
         return;
     }
 
-    if (tile && tile.crop) {
+    if (collectForageAt(c, r)) return;
+
+    if (state.location === 'farm' && tile && tile.crop) {
         const cropInfo = CROPS[tile.crop];
         if (tile.daysGrown >= cropInfo.daysToGrow) {
             if (addItem({
@@ -549,26 +656,29 @@ function interact() {
         }
     }
 
-    const h = BUILDINGS.house;
-    if (c === h.doorC && (r === h.doorR - 1 || r === h.doorR)) {
-        sleepNextDay();
-        return;
-    }
+    if (state.location === 'farm') {
+        const h = BUILDINGS.house;
+        if (c === h.doorC && (r === h.doorR - 1 || r === h.doorR)) {
+            sleepNextDay();
+            return;
+        }
 
-    const st = BUILDINGS.shopStall;
-    if (c >= st.c && c < st.c + st.w && r >= st.r && r < st.r + st.h) {
-        openShop();
-        return;
-    }
+        const st = BUILDINGS.shopStall;
+        if (c >= st.c && c < st.c + st.w && r >= st.r && r < st.r + st.h) {
+            openShop();
+            return;
+        }
 
-    const sb = BUILDINGS.shippingBin;
-    if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) {
-        useCurrentTool();
+        const sb = BUILDINGS.shippingBin;
+        if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) {
+            useCurrentTool();
+        }
     }
 }
 
 // --- МЕХАНИКА РЫБАЛКИ ---
 function startFishing(c, r) {
+    const pool = FISH_BY_LOCATION[state.location] || FISH_BY_LOCATION.farm;
     fishing.active = true;
     fishing.holding = false;
     fishing.barY = 110;
@@ -576,7 +686,7 @@ function startFishing(c, r) {
     fishing.fishY = 115;
     fishing.fishTargetY = 115;
     fishing.progress = 45;
-    fishing.currentFish = FISH_TYPES[Math.floor(Math.random() * FISH_TYPES.length)];
+    fishing.currentFish = pool[Math.floor(Math.random() * pool.length)];
     fishing.bobberPos = { x: c * TILE_SIZE + 24, y: r * TILE_SIZE + 24 };
 
     document.getElementById('fishing-bar').style.height = '92px';
@@ -680,7 +790,7 @@ document.getElementById('btn-gift-npc').onclick = () => {
     }
     const item = state.inventory[state.selectedSlot];
     if (!item || item.type === 'tool') {
-        showToast('Выберите в хотбаре урожай, рыбу или ресурс для подарка!');
+        showToast('Выберите в хотбаре урожай, рыбу, ракушку или ресурс для подарка!');
         return;
     }
 
@@ -734,13 +844,14 @@ function openSocialModal() {
     const list = document.getElementById('social-list');
     list.innerHTML = '';
     state.npcs.forEach(npc => {
+        const locLabel = npc.location === 'beach' ? '🏖️ Пляж' : '🌾 Ферма';
         const row = document.createElement('div');
         row.className = 'shop-row';
         row.innerHTML = `
             <div style="display:flex;align-items:center;gap:10px;">
                 <span style="font-size:28px;">${npc.avatar}</span>
                 <div>
-                    <strong>${npc.name}</strong><br>
+                    <strong>${npc.name}</strong> <small>(${locLabel})</small><br>
                     <span>${'❤️'.repeat(npc.hearts)}${'🤍'.repeat(5 - npc.hearts)}</span>
                 </div>
             </div>
@@ -800,7 +911,7 @@ document.querySelectorAll('.close-btn').forEach(btn => {
 // Энергия и смена дня
 function spendEnergy(amount) {
     if (state.energy < amount) {
-        showToast('Мало энергии! Поспите в доме.');
+        showToast('Мало энергии! Поспите в доме на ферме.');
         return false;
     }
     state.energy -= amount;
@@ -838,12 +949,14 @@ function sleepNextDay() {
         }
     });
 
+    spawnBeachForage();
+
     state.npcs.forEach(npc => {
         npc.talkedToday = false;
         npc.giftedToday = false;
     });
 
-    showToast(`Наступил День ${state.day}! Энергия восстановлена.`);
+    showToast(`Наступил День ${state.day}! Энергия и пляжные находки обновлены.`);
     updateHUD();
     saveGame();
 }
@@ -871,7 +984,8 @@ function renderHotbar() {
 }
 
 function updateHUD() {
-    document.getElementById('day-display').textContent = `День ${state.day} • Весна`;
+    const locName = state.location === 'beach' ? 'Пляж' : 'Ферма';
+    document.getElementById('day-display').textContent = `День ${state.day} • ${locName}`;
     const hrs = Math.floor(state.minutes / 60).toString().padStart(2, '0');
     const mins = (Math.floor(state.minutes % 60 / 10) * 10).toString().padStart(2, '0');
     document.getElementById('time-display').textContent = `${hrs}:${mins}`;
@@ -959,6 +1073,8 @@ let lastTime = 0;
 let timeAccumulator = 0;
 
 function update(dt) {
+    if (transitionCooldown > 0) transitionCooldown -= 1;
+
     if (fishing.active) {
         updateFishing();
         return;
@@ -993,13 +1109,24 @@ function update(dt) {
         state.player.walkFrame = 0;
     }
 
+    // Переход по краям карты между фермой и пляжем
+    const playerCol = Math.floor((state.player.x + TILE_SIZE / 2) / TILE_SIZE);
+    if (state.location === 'farm' && playerCol >= MAP_COLS - 2) {
+        switchLocation('beach');
+        updateHUD();
+    } else if (state.location === 'beach' && playerCol <= 1) {
+        switchLocation('farm');
+        updateHUD();
+    }
+
     if (state.player.actionTimer > 0) {
         state.player.actionTimer -= 1;
         if (state.player.actionTimer === 0) state.player.activeToolId = null;
     }
 
-    // Прогулки NPC
+    // Прогулки NPC в текущей локации
     state.npcs.forEach(npc => {
+        if (npc.location !== state.location) return;
         npc.moveTimer -= dt;
         if (npc.moveTimer <= 0) {
             npc.moveTimer = 1800 + Math.random() * 2000;
@@ -1031,6 +1158,9 @@ function drawWorld(timestamp) {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
+    const map = getCurrentMap();
+    const isBeach = state.location === 'beach';
+
     const camX = Math.floor(state.player.x - canvas.width / 2 + TILE_SIZE / 2);
     const camY = Math.floor(state.player.y - canvas.height / 2 + TILE_SIZE / 2);
 
@@ -1042,24 +1172,22 @@ function drawWorld(timestamp) {
         for (let c = 0; c < MAP_COLS; c++) {
             const x = c * TILE_SIZE;
             const y = r * TILE_SIZE;
-            const type = baseMap[r][c];
+            const type = map[r][c];
 
             if (type === 0) {
                 ctx.fillStyle = (r + c) % 2 === 0 ? '#7ec850' : '#76c048';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
                 const dec = decorMap[`${c},${r}`];
-                if (dec) {
+                if (dec && !isBeach) {
                     const sway = Math.sin(timestamp / 650 + c * 1.3 + r) * 1.8;
                     if (dec.kind === 'flower') {
-                        // Стебель
                         ctx.strokeStyle = '#3d8b2a';
                         ctx.lineWidth = 2;
                         ctx.beginPath();
                         ctx.moveTo(x + dec.ox, y + dec.oy + 6);
                         ctx.lineTo(x + dec.ox + sway, y + dec.oy);
                         ctx.stroke();
-                        // Лепестки и центр
                         ctx.fillStyle = dec.petal;
                         ctx.beginPath();
                         ctx.arc(x + dec.ox + sway, y + dec.oy - 2, 4.5, 0, Math.PI * 2);
@@ -1080,12 +1208,11 @@ function drawWorld(timestamp) {
                     }
                 }
             } else if (type === 1) {
-                ctx.fillStyle = '#3498db';
+                ctx.fillStyle = isBeach ? '#1f8ac0' : '#3498db';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-                // Пена у берега
-                if (r > 0 && baseMap[r - 1][c] !== 1) {
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-                    ctx.fillRect(x, y, TILE_SIZE, 5);
+                if (r > 0 && map[r - 1][c] !== 1) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+                    ctx.fillRect(x, y, TILE_SIZE, 6);
                 }
                 const wave = Math.sin(timestamp / 500 + c + r) * 6;
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
@@ -1097,101 +1224,142 @@ function drawWorld(timestamp) {
                 ctx.fillRect(x + 6, y + 10, 6, 3);
                 ctx.fillRect(x + 28, y + 32, 7, 3);
             } else if (type === 3) {
-                ctx.fillStyle = '#f3d999';
+                ctx.fillStyle = isBeach ? '#f9e79f' : '#f3d999';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
             }
         }
     }
 
-    // 2. Грядки и урожай
-    for (const key in state.farmTiles) {
-        const [c, r] = key.split(',').map(Number);
-        const tile = state.farmTiles[key];
-        const x = c * TILE_SIZE;
-        const y = r * TILE_SIZE;
-
-        if (tile.tilled) {
-            ctx.fillStyle = tile.watered ? '#5c3a21' : '#8d5b3c';
-            ctx.beginPath();
-            ctx.roundRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6, 6);
-            ctx.fill();
-
-            ctx.fillStyle = tile.watered ? '#3e2514' : '#6e452b';
-            ctx.fillRect(x + 8, y + 13, TILE_SIZE - 16, 4);
-            ctx.fillRect(x + 8, y + 27, TILE_SIZE - 16, 4);
-        }
-
-        if (tile.crop) {
-            const crop = CROPS[tile.crop];
-            const progress = Math.min(1, tile.daysGrown / crop.daysToGrow);
-            const sway = Math.sin(timestamp / 500 + c + r) * 1.5;
-
-            if (progress < 0.4) {
-                ctx.fillStyle = '#2ecc71';
-                ctx.beginPath();
-                ctx.arc(x + 16 + sway * 0.5, y + 24, 4.5, 0, Math.PI * 2);
-                ctx.arc(x + 32 + sway * 0.5, y + 24, 4.5, 0, Math.PI * 2);
-                ctx.fill();
-            } else if (progress < 1) {
-                ctx.fillStyle = crop.topColor;
-                ctx.beginPath();
-                ctx.arc(x + 24 + sway, y + 23, 13, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                ctx.fillStyle = crop.topColor;
-                ctx.beginPath();
-                ctx.arc(x + 24 + sway, y + 19, 15, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = crop.color;
-                ctx.beginPath();
-                ctx.arc(x + 24 + sway, y + 26, 9.5, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
+    // Указатели перехода на краях карты
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.font = 'bold 12px sans-serif';
+    if (!isBeach) {
+        ctx.fillText('ПЛЯЖ →', (MAP_COLS - 3) * TILE_SIZE, 11 * TILE_SIZE + 24);
+    } else {
+        ctx.fillText('← ФЕРМА', 1 * TILE_SIZE, 11 * TILE_SIZE + 24);
     }
 
-    // 3. Скрафченные объекты на карте
-    for (const key in state.placedObjects) {
-        const [c, r] = key.split(',').map(Number);
-        const type = state.placedObjects[key];
-        const x = c * TILE_SIZE;
-        const y = r * TILE_SIZE;
+    if (!isBeach) {
+        // 2. Грядки и урожай
+        for (const key in state.farmTiles) {
+            const [c, r] = key.split(',').map(Number);
+            const tile = state.farmTiles[key];
+            const x = c * TILE_SIZE;
+            const y = r * TILE_SIZE;
 
-        // Мягкая тень под объектом
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.beginPath();
-        ctx.ellipse(x + 24, y + 41, 16, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
+            if (tile.tilled) {
+                ctx.fillStyle = tile.watered ? '#5c3a21' : '#8d5b3c';
+                ctx.beginPath();
+                ctx.roundRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6, 6);
+                ctx.fill();
 
-        if (type === 'fence') {
-            ctx.fillStyle = '#8e562e';
-            ctx.fillRect(x + 6, y + 10, 10, 32);
-            ctx.fillRect(x + 32, y + 10, 10, 32);
-            ctx.fillRect(x + 2, y + 18, 44, 8);
-            ctx.fillStyle = '#a4683c';
-            ctx.fillRect(x + 7, y + 11, 8, 4);
-            ctx.fillRect(x + 33, y + 11, 8, 4);
-        } else if (type === 'scarecrow') {
-            ctx.fillStyle = '#6e3b1e';
-            ctx.fillRect(x + 21, y + 14, 6, 30);
-            ctx.fillRect(x + 8, y + 20, 32, 5);
-            ctx.fillStyle = '#e67e22';
-            ctx.beginPath();
-            ctx.arc(x + 24, y + 12, 10, 0, Math.PI * 2);
-            ctx.fill();
-            // Шляпа пугала
-            ctx.fillStyle = '#7f4f24';
-            ctx.fillRect(x + 12, y + 4, 24, 4);
-            ctx.fillRect(x + 17, y - 3, 14, 7);
-        } else if (type === 'chest') {
-            ctx.fillStyle = '#a04000';
-            ctx.fillRect(x + 8, y + 14, 32, 26);
-            ctx.strokeStyle = '#f1c40f';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x + 8, y + 14, 32, 26);
-            ctx.fillStyle = '#f1c40f';
-            ctx.fillRect(x + 22, y + 23, 4, 6);
+                ctx.fillStyle = tile.watered ? '#3e2514' : '#6e452b';
+                ctx.fillRect(x + 8, y + 13, TILE_SIZE - 16, 4);
+                ctx.fillRect(x + 8, y + 27, TILE_SIZE - 16, 4);
+            }
+
+            if (tile.crop) {
+                const crop = CROPS[tile.crop];
+                const progress = Math.min(1, tile.daysGrown / crop.daysToGrow);
+                const sway = Math.sin(timestamp / 500 + c + r) * 1.5;
+
+                if (progress < 0.4) {
+                    ctx.fillStyle = '#2ecc71';
+                    ctx.beginPath();
+                    ctx.arc(x + 16 + sway * 0.5, y + 24, 4.5, 0, Math.PI * 2);
+                    ctx.arc(x + 32 + sway * 0.5, y + 24, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (progress < 1) {
+                    ctx.fillStyle = crop.topColor;
+                    ctx.beginPath();
+                    ctx.arc(x + 24 + sway, y + 23, 13, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = crop.topColor;
+                    ctx.beginPath();
+                    ctx.arc(x + 24 + sway, y + 19, 15, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = crop.color;
+                    ctx.beginPath();
+                    ctx.arc(x + 24 + sway, y + 26, 9.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
         }
+
+        // 3. Скрафченные объекты на карте
+        for (const key in state.placedObjects) {
+            const [c, r] = key.split(',').map(Number);
+            const type = state.placedObjects[key];
+            const x = c * TILE_SIZE;
+            const y = r * TILE_SIZE;
+
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.beginPath();
+            ctx.ellipse(x + 24, y + 41, 16, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (type === 'fence') {
+                ctx.fillStyle = '#8e562e';
+                ctx.fillRect(x + 6, y + 10, 10, 32);
+                ctx.fillRect(x + 32, y + 10, 10, 32);
+                ctx.fillRect(x + 2, y + 18, 44, 8);
+                ctx.fillStyle = '#a4683c';
+                ctx.fillRect(x + 7, y + 11, 8, 4);
+                ctx.fillRect(x + 33, y + 11, 8, 4);
+            } else if (type === 'scarecrow') {
+                ctx.fillStyle = '#6e3b1e';
+                ctx.fillRect(x + 21, y + 14, 6, 30);
+                ctx.fillRect(x + 8, y + 20, 32, 5);
+                ctx.fillStyle = '#e67e22';
+                ctx.beginPath();
+                ctx.arc(x + 24, y + 12, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#7f4f24';
+                ctx.fillRect(x + 12, y + 4, 24, 4);
+                ctx.fillRect(x + 17, y - 3, 14, 7);
+            } else if (type === 'chest') {
+                ctx.fillStyle = '#a04000';
+                ctx.fillRect(x + 8, y + 14, 32, 26);
+                ctx.strokeStyle = '#f1c40f';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x + 8, y + 14, 32, 26);
+                ctx.fillStyle = '#f1c40f';
+                ctx.fillRect(x + 22, y + 23, 4, 6);
+            }
+        }
+    } else {
+        // Ракушки и морские звёзды на пляже
+        state.beachForage.forEach(f => {
+            const fx = f.c * TILE_SIZE + 24;
+            const fy = f.r * TILE_SIZE + 24;
+            ctx.fillStyle = 'rgba(0,0,0,0.18)';
+            ctx.beginPath();
+            ctx.ellipse(fx, fy + 8, 9, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (f.kind === 'starfish') {
+                ctx.fillStyle = '#ff7675';
+                ctx.beginPath();
+                for (let i = 0; i < 5; i++) {
+                    const a1 = (i * Math.PI * 2) / 5 - Math.PI / 2;
+                    const a2 = a1 + Math.PI / 5;
+                    ctx.lineTo(fx + Math.cos(a1) * 11, fy + Math.sin(a1) * 11);
+                    ctx.lineTo(fx + Math.cos(a2) * 5, fy + Math.sin(a2) * 5);
+                }
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.fillStyle = '#ffeaa7';
+                ctx.beginPath();
+                ctx.arc(fx, fy, 8, Math.PI, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.strokeStyle = '#d4ac0d';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+        });
     }
 
     // Подсветка целевого тайла
@@ -1200,59 +1368,62 @@ function drawWorld(timestamp) {
     ctx.lineWidth = 2;
     ctx.strokeRect(target.c * TILE_SIZE + 2, target.r * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
-    // 4. Дом, ящик продажи, лавка (с тенями)
-    const h = BUILDINGS.house;
-    const hx = h.c * TILE_SIZE;
-    const hy = h.r * TILE_SIZE;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath();
-    ctx.ellipse(hx + (h.w * TILE_SIZE) / 2, hy + h.h * TILE_SIZE + 2, h.w * TILE_SIZE * 0.48, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 4. Дом, ящик продажи, лавка (только на ферме)
+    if (!isBeach) {
+        const h = BUILDINGS.house;
+        const hx = h.c * TILE_SIZE;
+        const hy = h.r * TILE_SIZE;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(hx + (h.w * TILE_SIZE) / 2, hy + h.h * TILE_SIZE + 2, h.w * TILE_SIZE * 0.48, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-    ctx.fillStyle = '#e6b87d';
-    ctx.fillRect(hx, hy + 40, h.w * TILE_SIZE, h.h * TILE_SIZE - 40);
-    ctx.fillStyle = '#c0392b';
-    ctx.beginPath();
-    ctx.moveTo(hx - 10, hy + 45);
-    ctx.lineTo(hx + (h.w * TILE_SIZE) / 2, hy - 15);
-    ctx.lineTo(hx + h.w * TILE_SIZE + 10, hy + 45);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#6e3b1e';
-    ctx.fillRect(h.doorC * TILE_SIZE + 8, hy + h.h * TILE_SIZE - 44, 32, 44);
-    ctx.fillStyle = '#f1c40f';
-    ctx.beginPath();
-    ctx.arc(h.doorC * TILE_SIZE + 34, hy + h.h * TILE_SIZE - 20, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = state.minutes > 1080 || state.minutes < 360 ? '#f1c40f' : '#85c1e9';
-    ctx.fillRect(hx + 28, hy + 80, 34, 34);
-    ctx.strokeStyle = '#6e3b1e';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(hx + 28, hy + 80, 34, 34);
+        ctx.fillStyle = '#e6b87d';
+        ctx.fillRect(hx, hy + 40, h.w * TILE_SIZE, h.h * TILE_SIZE - 40);
+        ctx.fillStyle = '#c0392b';
+        ctx.beginPath();
+        ctx.moveTo(hx - 10, hy + 45);
+        ctx.lineTo(hx + (h.w * TILE_SIZE) / 2, hy - 15);
+        ctx.lineTo(hx + h.w * TILE_SIZE + 10, hy + 45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#6e3b1e';
+        ctx.fillRect(h.doorC * TILE_SIZE + 8, hy + h.h * TILE_SIZE - 44, 32, 44);
+        ctx.fillStyle = '#f1c40f';
+        ctx.beginPath();
+        ctx.arc(h.doorC * TILE_SIZE + 34, hy + h.h * TILE_SIZE - 20, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = state.minutes > 1080 || state.minutes < 360 ? '#f1c40f' : '#85c1e9';
+        ctx.fillRect(hx + 28, hy + 80, 34, 34);
+        ctx.strokeStyle = '#6e3b1e';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(hx + 28, hy + 80, 34, 34);
 
-    const sb = BUILDINGS.shippingBin;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(sb.c * TILE_SIZE + 6, sb.r * TILE_SIZE + TILE_SIZE - 4, sb.w * TILE_SIZE - 12, 6);
-    ctx.fillStyle = '#8e562e';
-    ctx.fillRect(sb.c * TILE_SIZE + 4, sb.r * TILE_SIZE + 6, sb.w * TILE_SIZE - 8, TILE_SIZE - 10);
-    ctx.fillStyle = '#f1c40f';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('ПРОДАЖА', sb.c * TILE_SIZE + 14, sb.r * TILE_SIZE + 30);
+        const sb = BUILDINGS.shippingBin;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(sb.c * TILE_SIZE + 6, sb.r * TILE_SIZE + TILE_SIZE - 4, sb.w * TILE_SIZE - 12, 6);
+        ctx.fillStyle = '#8e562e';
+        ctx.fillRect(sb.c * TILE_SIZE + 4, sb.r * TILE_SIZE + 6, sb.w * TILE_SIZE - 8, TILE_SIZE - 10);
+        ctx.fillStyle = '#f1c40f';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('ПРОДАЖА', sb.c * TILE_SIZE + 14, sb.r * TILE_SIZE + 30);
 
-    const st = BUILDINGS.shopStall;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(st.c * TILE_SIZE + 6, st.r * TILE_SIZE + st.h * TILE_SIZE - 2, st.w * TILE_SIZE - 12, 8);
-    ctx.fillStyle = '#d35400';
-    ctx.fillRect(st.c * TILE_SIZE, st.r * TILE_SIZE + 20, st.w * TILE_SIZE, st.h * TILE_SIZE - 20);
-    for (let i = 0; i < 6; i++) {
-        ctx.fillStyle = i % 2 === 0 ? '#e74c3c' : '#ecf0f1';
-        ctx.fillRect(st.c * TILE_SIZE + i * 24, st.r * TILE_SIZE, 24, 26);
+        const st = BUILDINGS.shopStall;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(st.c * TILE_SIZE + 6, st.r * TILE_SIZE + st.h * TILE_SIZE - 2, st.w * TILE_SIZE - 12, 8);
+        ctx.fillStyle = '#d35400';
+        ctx.fillRect(st.c * TILE_SIZE, st.r * TILE_SIZE + 20, st.w * TILE_SIZE, st.h * TILE_SIZE - 20);
+        for (let i = 0; i < 6; i++) {
+            ctx.fillStyle = i % 2 === 0 ? '#e74c3c' : '#ecf0f1';
+            ctx.fillRect(st.c * TILE_SIZE + i * 24, st.r * TILE_SIZE, 24, 26);
+        }
+        ctx.fillStyle = '#fff';
+        ctx.fillText('СЕМЕНА', st.c * TILE_SIZE + 42, st.r * TILE_SIZE + 55);
     }
-    ctx.fillStyle = '#fff';
-    ctx.fillText('СЕМЕНА', st.c * TILE_SIZE + 42, st.r * TILE_SIZE + 55);
 
-    // 5. Жители (NPC)
+    // 5. Жители (NPC) в текущей локации
     state.npcs.forEach(npc => {
+        if (npc.location !== state.location) return;
         drawDetailedCharacter({
             x: npc.x,
             y: npc.y,
@@ -1302,39 +1473,40 @@ function drawWorld(timestamp) {
         ctx.fill();
     }
 
-    // 7. Деревья с тенями
-    state.trees.forEach(t => {
-        const tx = t.c * TILE_SIZE;
-        const ty = t.r * TILE_SIZE;
+    // 7. Деревья с тенями (на ферме)
+    if (!isBeach) {
+        state.trees.forEach(t => {
+            const tx = t.c * TILE_SIZE;
+            const ty = t.r * TILE_SIZE;
 
-        // Тень дерева
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.beginPath();
-        ctx.ellipse(tx + 24, ty + 42, t.regrowDays > 0 ? 12 : 22, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.beginPath();
+            ctx.ellipse(tx + 24, ty + 42, t.regrowDays > 0 ? 12 : 22, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
 
-        if (t.regrowDays > 0) {
+            if (t.regrowDays > 0) {
+                ctx.fillStyle = '#6e3b1e';
+                ctx.fillRect(tx + 16, ty + 28, 16, 14);
+                ctx.fillStyle = '#a0683c';
+                ctx.fillRect(tx + 16, ty + 28, 16, 3);
+                return;
+            }
+            if (t.shake > 0) t.shake -= 1;
+            const shakeX = t.shake > 0 ? Math.sin(t.shake * 2.2) * 5 : 0;
+            const sway = Math.sin(timestamp / 800 + t.swayOffset) * 2 + shakeX;
+
             ctx.fillStyle = '#6e3b1e';
-            ctx.fillRect(tx + 16, ty + 28, 16, 14);
-            ctx.fillStyle = '#a0683c';
-            ctx.fillRect(tx + 16, ty + 28, 16, 3);
-            return;
-        }
-        if (t.shake > 0) t.shake -= 1;
-        const shakeX = t.shake > 0 ? Math.sin(t.shake * 2.2) * 5 : 0;
-        const sway = Math.sin(timestamp / 800 + t.swayOffset) * 2 + shakeX;
-
-        ctx.fillStyle = '#6e3b1e';
-        ctx.fillRect(tx + 16 + shakeX, ty + 12, 16, 32);
-        ctx.fillStyle = '#218c53';
-        ctx.beginPath();
-        ctx.arc(tx + 24 + sway, ty - 2, 28, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#2ecc71';
-        ctx.beginPath();
-        ctx.arc(tx + 18 + sway, ty - 9, 18, 0, Math.PI * 2);
-        ctx.fill();
-    });
+            ctx.fillRect(tx + 16 + shakeX, ty + 12, 16, 32);
+            ctx.fillStyle = '#218c53';
+            ctx.beginPath();
+            ctx.arc(tx + 24 + sway, ty - 2, 28, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#2ecc71';
+            ctx.beginPath();
+            ctx.arc(tx + 18 + sway, ty - 9, 18, 0, Math.PI * 2);
+            ctx.fill();
+        });
+    }
 
     // 8. Частицы эффектов
     updateAndDrawParticles();
@@ -1362,24 +1534,20 @@ function drawDetailedCharacter({
     const legSwing = walkFrame > 0 ? Math.sin(walkFrame) * 5 : 0;
     const swingAngle = actionProgress > 0 ? Math.sin(actionProgress * Math.PI) * 1.15 - 0.45 : 0;
 
-    // Тень под ногами
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
     ctx.beginPath();
     ctx.ellipse(x + 24, y + 44, 14, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Ноги
     ctx.fillStyle = pantsColor;
     ctx.fillRect(x + 16, y + 34 + legSwing * 0.5, 6, 9 - legSwing * 0.3);
     ctx.fillRect(x + 26, y + 34 - legSwing * 0.5, 6, 9 + legSwing * 0.3);
 
-    // Торс
     ctx.fillStyle = shirtColor;
     ctx.beginPath();
     ctx.roundRect(x + 14, y + 21 - bob, 20, 15, 4);
     ctx.fill();
 
-    // Руки
     ctx.fillStyle = shirtColor;
     ctx.fillRect(x + 10, y + 22 - bob - legSwing * 0.4, 5, 11);
     ctx.fillStyle = '#f5cba7';
@@ -1387,7 +1555,6 @@ function drawDetailedCharacter({
     ctx.arc(x + 12.5, y + 33 - bob - legSwing * 0.4, 3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Правая рука + анимация инструмента
     ctx.save();
     ctx.translate(x + 35, y + 24 - bob);
     ctx.rotate(swingAngle);
@@ -1400,7 +1567,6 @@ function drawDetailedCharacter({
 
     if (actionProgress > 0 && toolId) {
         if (toolId === 'hoe' || toolId === 'axe') {
-            // Рукоять и лезвие
             ctx.strokeStyle = '#7f4f24';
             ctx.lineWidth = 3.5;
             ctx.beginPath();
@@ -1418,19 +1584,17 @@ function drawDetailedCharacter({
     }
     ctx.restore();
 
-    // Голова
     ctx.fillStyle = '#f5cba7';
     ctx.beginPath();
     ctx.arc(x + 24, y + 14 - bob, 11, 0, Math.PI * 2);
     ctx.fill();
 
-    // Глаза по направлению взгляда
     ctx.fillStyle = '#2c3e50';
     let eyeOffsetX = 0;
     let eyeOffsetY = 1;
     if (dir === 'left') eyeOffsetX = -4;
     else if (dir === 'right') eyeOffsetX = 4;
-    else if (dir === 'up') eyeOffsetY = -10; // спиной
+    else if (dir === 'up') eyeOffsetY = -10;
 
     if (dir !== 'up') {
         ctx.beginPath();
@@ -1439,7 +1603,6 @@ function drawDetailedCharacter({
         ctx.fill();
     }
 
-    // Шляпа игрока или причёска NPC
     ctx.fillStyle = hairColor;
     if (isPlayer) {
         ctx.beginPath();
@@ -1451,7 +1614,6 @@ function drawDetailedCharacter({
         ctx.beginPath();
         ctx.arc(x + 24, y + 11 - bob, 11.5, Math.PI, 0);
         ctx.fill();
-        // Боковые пряди
         ctx.fillRect(x + 12.5, y + 10 - bob, 4, 9);
         ctx.fillRect(x + 31.5, y + 10 - bob, 4, 9);
     }
