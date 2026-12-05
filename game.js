@@ -96,10 +96,13 @@ let state = {
         y: 10 * TILE_SIZE,
         speed: 3.4,
         dir: 'down',
-        walkFrame: 0
+        walkFrame: 0,
+        actionTimer: 0,
+        actionMax: 14,
+        activeToolId: null
     },
-    farmTiles: {}, // "c,r": { tilled, watered, crop, daysGrown }
-    placedObjects: {}, // "c,r": 'fence' | 'scarecrow' | 'chest'
+    farmTiles: {},
+    placedObjects: {},
     trees: [],
     npcs: [
         {
@@ -108,8 +111,11 @@ let state = {
             avatar: '👩‍🦰',
             hairColor: '#d35400',
             shirtColor: '#e67e22',
+            pantsColor: '#2c3e50',
             x: 20 * TILE_SIZE,
             y: 12 * TILE_SIZE,
+            dir: 'down',
+            walkFrame: 0,
             hearts: 1,
             talkedToday: false,
             giftedToday: false,
@@ -128,8 +134,11 @@ let state = {
             avatar: '👩🏻‍🎤',
             hairColor: '#8e44ad',
             shirtColor: '#34495e',
+            pantsColor: '#1f2d3d',
             x: 26 * TILE_SIZE,
             y: 15 * TILE_SIZE,
+            dir: 'down',
+            walkFrame: 0,
             hearts: 1,
             talkedToday: false,
             giftedToday: false,
@@ -145,15 +154,76 @@ let state = {
     ]
 };
 
+// Частицы для анимации полива, ударов и эффектов
+let particles = [];
+
+function spawnParticles(x, y, type) {
+    const count = type === 'water' ? 12 : 8;
+    for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+        const speed = 1 + Math.random() * 2.2;
+        let color = '#f5e6ab';
+        let size = 4;
+
+        if (type === 'water') {
+            color = Math.random() > 0.4 ? '#5dade2' : '#aed6f1';
+            size = 3.5;
+        } else if (type === 'dirt') {
+            color = Math.random() > 0.5 ? '#8d5b3c' : '#6e452b';
+            size = 4;
+        } else if (type === 'wood') {
+            color = Math.random() > 0.4 ? '#d38b45' : '#8e562e';
+            size = 4.5;
+        } else if (type === 'plant') {
+            color = '#58d68d';
+            size = 3.5;
+        }
+
+        particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.2,
+            life: 24 + Math.random() * 12,
+            maxLife: 36,
+            color,
+            size
+        });
+    }
+}
+
+function updateAndDrawParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.12; // лёгкая гравитация
+        p.life -= 1;
+
+        if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
 // Состояние рыбалки
 let fishing = {
     active: false,
     holding: false,
-    barY: 130,
+    barY: 110,
     barVel: 0,
-    fishY: 100,
-    fishTargetY: 60,
-    progress: 35,
+    fishY: 115,
+    fishTargetY: 115,
+    progress: 45,
     currentFish: FISH_TYPES[0],
     bobberPos: null
 };
@@ -162,6 +232,8 @@ let activeNpc = null;
 
 // Карта: 0 = трава, 1 = вода, 2 = тропинка, 3 = песок
 const baseMap = [];
+// Декоративные цветы и травинки по координатам
+const decorMap = {};
 
 function initMap() {
     for (let r = 0; r < MAP_ROWS; r++) {
@@ -175,6 +247,15 @@ function initMap() {
                 baseMap[r][c] = 2;
             } else {
                 baseMap[r][c] = 0;
+            }
+
+            // Случайный декор на траве (цветы или пучки)
+            if (baseMap[r][c] === 0 && !((c >= 12 && c <= 16 && r >= 4 && r <= 8))) {
+                const seed = (r * 31 + c * 17) % 19;
+                if (seed === 0) decorMap[`${c},${r}`] = { kind: 'flower', petal: '#ff7675', ox: 14, oy: 20 };
+                else if (seed === 4) decorMap[`${c},${r}`] = { kind: 'flower', petal: '#ffeaa7', ox: 30, oy: 15 };
+                else if (seed === 9) decorMap[`${c},${r}`] = { kind: 'flower', petal: '#a29bfe', ox: 22, oy: 32 };
+                else if (seed === 13) decorMap[`${c},${r}`] = { kind: 'tuft', ox: 16, oy: 24 };
             }
         }
     }
@@ -203,7 +284,11 @@ function loadGame() {
     if (saved) {
         try {
             const parsed = JSON.parse(saved);
-            state = { ...state, ...parsed };
+            state = {
+                ...state,
+                ...parsed,
+                player: { ...state.player, ...(parsed.player || {}), actionTimer: 0 }
+            };
         } catch (e) {
             console.warn('Ошибка загрузки сохранения');
         }
@@ -277,10 +362,10 @@ function getTargetTile() {
 }
 
 function isBlocked(nextX, nextY, ignoreNpcs = false) {
-    const pad = 10;
+    const pad = 11;
     const corners = [
-        [nextX + pad, nextY + 20],
-        [nextX + TILE_SIZE - pad, nextY + 20],
+        [nextX + pad, nextY + 22],
+        [nextX + TILE_SIZE - pad, nextY + 22],
         [nextX + pad, nextY + TILE_SIZE - 4],
         [nextX + TILE_SIZE - pad, nextY + TILE_SIZE - 4]
     ];
@@ -316,6 +401,11 @@ function isBlocked(nextX, nextY, ignoreNpcs = false) {
     return false;
 }
 
+function triggerActionAnim(toolId) {
+    state.player.actionTimer = state.player.actionMax;
+    state.player.activeToolId = toolId;
+}
+
 // Использование инструмента / предмета
 function useCurrentTool() {
     if (fishing.active) return;
@@ -326,6 +416,8 @@ function useCurrentTool() {
     const item = state.inventory[state.selectedSlot];
     const key = `${c},${r}`;
     const tile = state.farmTiles[key];
+    const tileCenterX = c * TILE_SIZE + TILE_SIZE / 2;
+    const tileCenterY = r * TILE_SIZE + TILE_SIZE / 2;
 
     // Продажа у ящика отгрузки
     const sb = BUILDINGS.shippingBin;
@@ -333,6 +425,7 @@ function useCurrentTool() {
         if (item && (item.type === 'crop' || item.type === 'fish')) {
             const total = item.sellPrice * item.count;
             state.money += total;
+            triggerActionAnim('hand');
             showToast(`Продано: ${item.name} (+${total} з.)`);
             state.inventory[state.selectedSlot] = null;
             renderHotbar();
@@ -350,22 +443,29 @@ function useCurrentTool() {
     if (item.id === 'hoe') {
         if (baseMap[r][c] === 0 && !tile && !state.placedObjects[key]) {
             if (!spendEnergy(3)) return;
+            triggerActionAnim('hoe');
             state.farmTiles[key] = { tilled: true, watered: false, crop: null, daysGrown: 0 };
+            delete decorMap[key];
+            spawnParticles(tileCenterX, tileCenterY, 'dirt');
         }
     }
-    // 2. Топор (рубка деревьев или разбор построек)
+    // 2. Топор
     else if (item.id === 'axe') {
         const tree = state.trees.find(t => t.c === c && t.r === r && t.regrowDays === 0);
         if (tree) {
             if (!spendEnergy(4)) return;
+            triggerActionAnim('axe');
             tree.hp -= 1;
-            tree.shake = 10;
+            tree.shake = 12;
+            spawnParticles(tileCenterX, tileCenterY, 'wood');
             if (tree.hp <= 0) {
                 tree.regrowDays = 3;
                 addItem({ id: 'wood', name: 'Древесина', type: 'resource', icon: '🪵', count: 5 });
                 showToast('Дерево срублено! +5 древесины');
             }
         } else if (state.placedObjects[key]) {
+            triggerActionAnim('axe');
+            spawnParticles(tileCenterX, tileCenterY, 'wood');
             delete state.placedObjects[key];
             showToast('Постройка разобрана');
         }
@@ -374,13 +474,16 @@ function useCurrentTool() {
     else if (item.id === 'can') {
         if (tile && tile.tilled && !tile.watered) {
             if (!spendEnergy(2)) return;
+            triggerActionAnim('can');
             tile.watered = true;
+            spawnParticles(tileCenterX, tileCenterY - 6, 'water');
         }
     }
     // 4. Удочка
     else if (item.id === 'rod') {
         if (baseMap[r][c] === 1) {
             if (!spendEnergy(5)) return;
+            triggerActionAnim('rod');
             startFishing(c, r);
         } else {
             showToast('Подойдите к воде, чтобы закинуть удочку!');
@@ -389,15 +492,19 @@ function useCurrentTool() {
     // 5. Семена
     else if (item.type === 'seed') {
         if (tile && tile.tilled && !tile.crop) {
+            triggerActionAnim('seed');
             tile.crop = item.crop;
             tile.daysGrown = 0;
+            spawnParticles(tileCenterX, tileCenterY, 'plant');
             consumeSelectedItem(1);
         }
     }
     // 6. Размещаемые крафт-объекты
     else if (item.type === 'placeable') {
         if ((baseMap[r][c] === 0 || baseMap[r][c] === 3) && !tile && !state.placedObjects[key]) {
+            triggerActionAnim('hand');
             state.placedObjects[key] = item.placeType;
+            spawnParticles(tileCenterX, tileCenterY, 'wood');
             consumeSelectedItem(1);
             showToast(`Установлено: ${item.name}`);
         }
@@ -406,7 +513,7 @@ function useCurrentTool() {
     saveGame();
 }
 
-// Взаимодействие (Сбор урожая, NPC, Дверь, Магазин)
+// Взаимодействие
 function interact() {
     if (fishing.active) return;
 
@@ -414,14 +521,12 @@ function interact() {
     const key = `${c},${r}`;
     const tile = state.farmTiles[key];
 
-    // Проверка NPC рядом с игроком
     const nearbyNpc = state.npcs.find(npc => Math.hypot(npc.x - state.player.x, npc.y - state.player.y) < 68);
     if (nearbyNpc) {
         openDialogue(nearbyNpc);
         return;
     }
 
-    // Сбор созревшего урожая
     if (tile && tile.crop) {
         const cropInfo = CROPS[tile.crop];
         if (tile.daysGrown >= cropInfo.daysToGrow) {
@@ -433,6 +538,8 @@ function interact() {
                 icon: cropInfo.icon,
                 count: 1
             })) {
+                triggerActionAnim('hand');
+                spawnParticles(c * TILE_SIZE + 24, r * TILE_SIZE + 24, 'plant');
                 showToast(`Собрано: ${cropInfo.name}!`);
                 tile.crop = null;
                 tile.daysGrown = 0;
@@ -442,21 +549,18 @@ function interact() {
         }
     }
 
-    // Дверь дома — сон
     const h = BUILDINGS.house;
     if (c === h.doorC && (r === h.doorR - 1 || r === h.doorR)) {
         sleepNextDay();
         return;
     }
 
-    // Лавка семян
     const st = BUILDINGS.shopStall;
     if (c >= st.c && c < st.c + st.w && r >= st.r && r < st.r + st.h) {
         openShop();
         return;
     }
 
-    // Ящик отгрузки
     const sb = BUILDINGS.shippingBin;
     if (c >= sb.c && c < sb.c + sb.w && r >= sb.r && r < sb.r + sb.h) {
         useCurrentTool();
@@ -475,15 +579,13 @@ function startFishing(c, r) {
     fishing.currentFish = FISH_TYPES[Math.floor(Math.random() * FISH_TYPES.length)];
     fishing.bobberPos = { x: c * TILE_SIZE + 24, y: r * TILE_SIZE + 24 };
 
-    const barEl = document.getElementById('fishing-bar');
-    barEl.style.height = '92px';
+    document.getElementById('fishing-bar').style.height = '92px';
     document.getElementById('fishing-overlay').classList.remove('hidden');
 }
 
 function updateFishing() {
     if (!fishing.active) return;
 
-    // Плавная физика зелёной шкалы без резких рывков
     if (fishing.holding) {
         fishing.barVel -= 0.34;
     } else {
@@ -492,7 +594,7 @@ function updateFishing() {
     fishing.barVel *= 0.88;
     fishing.barY += fishing.barVel;
 
-    const maxBarY = 220 - 92; // высота трека минус высота шкалы
+    const maxBarY = 220 - 92;
     if (fishing.barY < 0) {
         fishing.barY = 0;
         fishing.barVel = 0;
@@ -502,14 +604,12 @@ function updateFishing() {
         fishing.barVel = -fishing.barVel * 0.25;
     }
 
-    // Более плавное перемещение рыбки
     if (Math.random() < 0.022) {
         fishing.fishTargetY = 10 + Math.random() * 175;
     }
     const diff = fishing.fishTargetY - fishing.fishY;
     fishing.fishY += Math.sign(diff) * Math.min(Math.abs(diff), fishing.currentFish.difficulty);
 
-    // Проверка нахождения рыбки в зелёной зоне (высота шкалы 92px)
     const barTop = fishing.barY;
     const barBottom = fishing.barY + 92;
     const fishCenter = fishing.fishY + 11;
@@ -722,7 +822,6 @@ function sleepNextDay() {
     state.minutes = 360;
     state.energy = state.maxEnergy;
 
-    // Рост растений (пугало даёт бонус к скорости роста)
     for (const key in state.farmTiles) {
         const tile = state.farmTiles[key];
         if (tile.crop && tile.watered) {
@@ -732,7 +831,6 @@ function sleepNextDay() {
         tile.watered = false;
     }
 
-    // Отрастание деревьев
     state.trees.forEach(t => {
         if (t.regrowDays > 0) {
             t.regrowDays -= 1;
@@ -740,7 +838,6 @@ function sleepNextDay() {
         }
     });
 
-    // Сброс дневных статусов NPC
     state.npcs.forEach(npc => {
         npc.talkedToday = false;
         npc.giftedToday = false;
@@ -891,9 +988,14 @@ function update(dt) {
         state.player.dir = Math.abs(vx) > Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
         if (!isBlocked(state.player.x + vx, state.player.y)) state.player.x += vx;
         if (!isBlocked(state.player.x, state.player.y + vy)) state.player.y += vy;
-        state.player.walkFrame += 0.2;
+        state.player.walkFrame += 0.22;
     } else {
         state.player.walkFrame = 0;
+    }
+
+    if (state.player.actionTimer > 0) {
+        state.player.actionTimer -= 1;
+        if (state.player.actionTimer === 0) state.player.activeToolId = null;
     }
 
     // Прогулки NPC
@@ -901,19 +1003,26 @@ function update(dt) {
         npc.moveTimer -= dt;
         if (npc.moveTimer <= 0) {
             npc.moveTimer = 1800 + Math.random() * 2000;
-            const dirs = [[0, 0], [0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]];
+            const dirs = [[0, 0], [0, 0], [1.05, 0], [-1.05, 0], [0, 1.05], [0, -1.05]];
             [npc.vx, npc.vy] = dirs[Math.floor(Math.random() * dirs.length)];
         }
         if (npc.vx !== 0 || npc.vy !== 0) {
             const nx = npc.x + npc.vx;
             const ny = npc.y + npc.vy;
-            if (!isBlocked(nx, ny, true) && Math.hypot(nx - state.player.x, ny - state.player.y) > 40) {
+            if (Math.abs(npc.vx) > Math.abs(npc.vy)) npc.dir = npc.vx > 0 ? 'right' : 'left';
+            else npc.dir = npc.vy > 0 ? 'down' : 'up';
+
+            if (!isBlocked(nx, ny, true) && Math.hypot(nx - state.player.x, ny - state.player.y) > 42) {
                 npc.x = nx;
                 npc.y = ny;
+                npc.walkFrame += 0.16;
             } else {
                 npc.vx = 0;
                 npc.vy = 0;
+                npc.walkFrame = 0;
             }
+        } else {
+            npc.walkFrame = 0;
         }
     });
 }
@@ -928,7 +1037,7 @@ function drawWorld(timestamp) {
     ctx.save();
     ctx.translate(-camX, -camY);
 
-    // 1. Почва и вода
+    // 1. Почва, берег, вода и цветы
     for (let r = 0; r < MAP_ROWS; r++) {
         for (let c = 0; c < MAP_COLS; c++) {
             const x = c * TILE_SIZE;
@@ -938,20 +1047,55 @@ function drawWorld(timestamp) {
             if (type === 0) {
                 ctx.fillStyle = (r + c) % 2 === 0 ? '#7ec850' : '#76c048';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-                if ((r * 7 + c * 13) % 5 === 0) {
-                    ctx.fillStyle = '#5da135';
-                    ctx.fillRect(x + 12, y + 16, 4, 8);
-                    ctx.fillRect(x + 18, y + 18, 4, 6);
+
+                const dec = decorMap[`${c},${r}`];
+                if (dec) {
+                    const sway = Math.sin(timestamp / 650 + c * 1.3 + r) * 1.8;
+                    if (dec.kind === 'flower') {
+                        // Стебель
+                        ctx.strokeStyle = '#3d8b2a';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(x + dec.ox, y + dec.oy + 6);
+                        ctx.lineTo(x + dec.ox + sway, y + dec.oy);
+                        ctx.stroke();
+                        // Лепестки и центр
+                        ctx.fillStyle = dec.petal;
+                        ctx.beginPath();
+                        ctx.arc(x + dec.ox + sway, y + dec.oy - 2, 4.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.fillStyle = '#f39c12';
+                        ctx.beginPath();
+                        ctx.arc(x + dec.ox + sway, y + dec.oy - 2, 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else if (dec.kind === 'tuft') {
+                        ctx.fillStyle = '#5da135';
+                        ctx.beginPath();
+                        ctx.moveTo(x + dec.ox - 5, y + dec.oy + 5);
+                        ctx.lineTo(x + dec.ox - 2 + sway, y + dec.oy - 5);
+                        ctx.lineTo(x + dec.ox + 1, y + dec.oy + 5);
+                        ctx.lineTo(x + dec.ox + 4 + sway, y + dec.oy - 4);
+                        ctx.lineTo(x + dec.ox + 7, y + dec.oy + 5);
+                        ctx.fill();
+                    }
                 }
             } else if (type === 1) {
                 ctx.fillStyle = '#3498db';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                // Пена у берега
+                if (r > 0 && baseMap[r - 1][c] !== 1) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                    ctx.fillRect(x, y, TILE_SIZE, 5);
+                }
                 const wave = Math.sin(timestamp / 500 + c + r) * 6;
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
                 ctx.fillRect(x + 10 + wave, y + 18, 18, 3);
             } else if (type === 2) {
                 ctx.fillStyle = '#d2b48c';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                ctx.fillStyle = 'rgba(139, 90, 43, 0.14)';
+                ctx.fillRect(x + 6, y + 10, 6, 3);
+                ctx.fillRect(x + 28, y + 32, 7, 3);
             } else if (type === 3) {
                 ctx.fillStyle = '#f3d999';
                 ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -968,35 +1112,39 @@ function drawWorld(timestamp) {
 
         if (tile.tilled) {
             ctx.fillStyle = tile.watered ? '#5c3a21' : '#8d5b3c';
-            ctx.fillRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+            ctx.beginPath();
+            ctx.roundRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6, 6);
+            ctx.fill();
+
             ctx.fillStyle = tile.watered ? '#3e2514' : '#6e452b';
-            ctx.fillRect(x + 8, y + 12, TILE_SIZE - 16, 4);
-            ctx.fillRect(x + 8, y + 26, TILE_SIZE - 16, 4);
+            ctx.fillRect(x + 8, y + 13, TILE_SIZE - 16, 4);
+            ctx.fillRect(x + 8, y + 27, TILE_SIZE - 16, 4);
         }
 
         if (tile.crop) {
             const crop = CROPS[tile.crop];
             const progress = Math.min(1, tile.daysGrown / crop.daysToGrow);
+            const sway = Math.sin(timestamp / 500 + c + r) * 1.5;
 
             if (progress < 0.4) {
                 ctx.fillStyle = '#2ecc71';
                 ctx.beginPath();
-                ctx.arc(x + 16, y + 24, 4, 0, Math.PI * 2);
-                ctx.arc(x + 32, y + 24, 4, 0, Math.PI * 2);
+                ctx.arc(x + 16 + sway * 0.5, y + 24, 4.5, 0, Math.PI * 2);
+                ctx.arc(x + 32 + sway * 0.5, y + 24, 4.5, 0, Math.PI * 2);
                 ctx.fill();
             } else if (progress < 1) {
                 ctx.fillStyle = crop.topColor;
                 ctx.beginPath();
-                ctx.arc(x + 24, y + 24, 13, 0, Math.PI * 2);
+                ctx.arc(x + 24 + sway, y + 23, 13, 0, Math.PI * 2);
                 ctx.fill();
             } else {
                 ctx.fillStyle = crop.topColor;
                 ctx.beginPath();
-                ctx.arc(x + 24, y + 20, 15, 0, Math.PI * 2);
+                ctx.arc(x + 24 + sway, y + 19, 15, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.fillStyle = crop.color;
                 ctx.beginPath();
-                ctx.arc(x + 24, y + 26, 9, 0, Math.PI * 2);
+                ctx.arc(x + 24 + sway, y + 26, 9.5, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
@@ -1009,11 +1157,20 @@ function drawWorld(timestamp) {
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
 
+        // Мягкая тень под объектом
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(x + 24, y + 41, 16, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         if (type === 'fence') {
             ctx.fillStyle = '#8e562e';
             ctx.fillRect(x + 6, y + 10, 10, 32);
             ctx.fillRect(x + 32, y + 10, 10, 32);
             ctx.fillRect(x + 2, y + 18, 44, 8);
+            ctx.fillStyle = '#a4683c';
+            ctx.fillRect(x + 7, y + 11, 8, 4);
+            ctx.fillRect(x + 33, y + 11, 8, 4);
         } else if (type === 'scarecrow') {
             ctx.fillStyle = '#6e3b1e';
             ctx.fillRect(x + 21, y + 14, 6, 30);
@@ -1022,12 +1179,18 @@ function drawWorld(timestamp) {
             ctx.beginPath();
             ctx.arc(x + 24, y + 12, 10, 0, Math.PI * 2);
             ctx.fill();
+            // Шляпа пугала
+            ctx.fillStyle = '#7f4f24';
+            ctx.fillRect(x + 12, y + 4, 24, 4);
+            ctx.fillRect(x + 17, y - 3, 14, 7);
         } else if (type === 'chest') {
             ctx.fillStyle = '#a04000';
             ctx.fillRect(x + 8, y + 14, 32, 26);
             ctx.strokeStyle = '#f1c40f';
             ctx.lineWidth = 2;
             ctx.strokeRect(x + 8, y + 14, 32, 26);
+            ctx.fillStyle = '#f1c40f';
+            ctx.fillRect(x + 22, y + 23, 4, 6);
         }
     }
 
@@ -1037,10 +1200,15 @@ function drawWorld(timestamp) {
     ctx.lineWidth = 2;
     ctx.strokeRect(target.c * TILE_SIZE + 2, target.r * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
-    // 4. Дом, ящик продажи, лавка
+    // 4. Дом, ящик продажи, лавка (с тенями)
     const h = BUILDINGS.house;
     const hx = h.c * TILE_SIZE;
     const hy = h.r * TILE_SIZE;
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(hx + (h.w * TILE_SIZE) / 2, hy + h.h * TILE_SIZE + 2, h.w * TILE_SIZE * 0.48, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = '#e6b87d';
     ctx.fillRect(hx, hy + 40, h.w * TILE_SIZE, h.h * TILE_SIZE - 40);
     ctx.fillStyle = '#c0392b';
@@ -1052,10 +1220,19 @@ function drawWorld(timestamp) {
     ctx.fill();
     ctx.fillStyle = '#6e3b1e';
     ctx.fillRect(h.doorC * TILE_SIZE + 8, hy + h.h * TILE_SIZE - 44, 32, 44);
+    ctx.fillStyle = '#f1c40f';
+    ctx.beginPath();
+    ctx.arc(h.doorC * TILE_SIZE + 34, hy + h.h * TILE_SIZE - 20, 3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = state.minutes > 1080 || state.minutes < 360 ? '#f1c40f' : '#85c1e9';
     ctx.fillRect(hx + 28, hy + 80, 34, 34);
+    ctx.strokeStyle = '#6e3b1e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hx + 28, hy + 80, 34, 34);
 
     const sb = BUILDINGS.shippingBin;
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(sb.c * TILE_SIZE + 6, sb.r * TILE_SIZE + TILE_SIZE - 4, sb.w * TILE_SIZE - 12, 6);
     ctx.fillStyle = '#8e562e';
     ctx.fillRect(sb.c * TILE_SIZE + 4, sb.r * TILE_SIZE + 6, sb.w * TILE_SIZE - 8, TILE_SIZE - 10);
     ctx.fillStyle = '#f1c40f';
@@ -1063,6 +1240,8 @@ function drawWorld(timestamp) {
     ctx.fillText('ПРОДАЖА', sb.c * TILE_SIZE + 14, sb.r * TILE_SIZE + 30);
 
     const st = BUILDINGS.shopStall;
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(st.c * TILE_SIZE + 6, st.r * TILE_SIZE + st.h * TILE_SIZE - 2, st.w * TILE_SIZE - 12, 8);
     ctx.fillStyle = '#d35400';
     ctx.fillRect(st.c * TILE_SIZE, st.r * TILE_SIZE + 20, st.w * TILE_SIZE, st.h * TILE_SIZE - 20);
     for (let i = 0; i < 6; i++) {
@@ -1074,11 +1253,39 @@ function drawWorld(timestamp) {
 
     // 5. Жители (NPC)
     state.npcs.forEach(npc => {
-        drawCharacter(npc.x, npc.y, npc.shirtColor, npc.hairColor, false, 0, npc.name);
+        drawDetailedCharacter({
+            x: npc.x,
+            y: npc.y,
+            dir: npc.dir,
+            walkFrame: npc.walkFrame,
+            shirtColor: npc.shirtColor,
+            pantsColor: npc.pantsColor,
+            hairColor: npc.hairColor,
+            isPlayer: false,
+            actionProgress: 0,
+            toolId: null,
+            label: npc.name
+        });
     });
 
-    // 6. Игрок
-    drawCharacter(state.player.x, state.player.y, '#2980b9', '#f1c40f', true, state.player.walkFrame);
+    // 6. Игрок с анимацией действия
+    const actionProgress = state.player.actionTimer > 0
+        ? 1 - state.player.actionTimer / state.player.actionMax
+        : 0;
+
+    drawDetailedCharacter({
+        x: state.player.x,
+        y: state.player.y,
+        dir: state.player.dir,
+        walkFrame: state.player.walkFrame,
+        shirtColor: '#2980b9',
+        pantsColor: '#1b4f72',
+        hairColor: '#f1c40f',
+        isPlayer: true,
+        actionProgress,
+        toolId: state.player.activeToolId,
+        label: ''
+    });
 
     // Поплавок при рыбалке
     if (fishing.active && fishing.bobberPos) {
@@ -1095,35 +1302,46 @@ function drawWorld(timestamp) {
         ctx.fill();
     }
 
-    // 7. Деревья
+    // 7. Деревья с тенями
     state.trees.forEach(t => {
         const tx = t.c * TILE_SIZE;
         const ty = t.r * TILE_SIZE;
+
+        // Тень дерева
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(tx + 24, ty + 42, t.regrowDays > 0 ? 12 : 22, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         if (t.regrowDays > 0) {
-            // Пенёк
             ctx.fillStyle = '#6e3b1e';
             ctx.fillRect(tx + 16, ty + 28, 16, 14);
+            ctx.fillStyle = '#a0683c';
+            ctx.fillRect(tx + 16, ty + 28, 16, 3);
             return;
         }
         if (t.shake > 0) t.shake -= 1;
-        const shakeX = t.shake > 0 ? Math.sin(t.shake * 2) * 4 : 0;
+        const shakeX = t.shake > 0 ? Math.sin(t.shake * 2.2) * 5 : 0;
         const sway = Math.sin(timestamp / 800 + t.swayOffset) * 2 + shakeX;
 
         ctx.fillStyle = '#6e3b1e';
-        ctx.fillRect(tx + 16 + shakeX, ty + 10, 16, 34);
-        ctx.fillStyle = '#27ae60';
+        ctx.fillRect(tx + 16 + shakeX, ty + 12, 16, 32);
+        ctx.fillStyle = '#218c53';
         ctx.beginPath();
-        ctx.arc(tx + 24 + sway, ty - 4, 28, 0, Math.PI * 2);
+        ctx.arc(tx + 24 + sway, ty - 2, 28, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#2ecc71';
         ctx.beginPath();
-        ctx.arc(tx + 18 + sway, ty - 10, 18, 0, Math.PI * 2);
+        ctx.arc(tx + 18 + sway, ty - 9, 18, 0, Math.PI * 2);
         ctx.fill();
     });
 
+    // 8. Частицы эффектов
+    updateAndDrawParticles();
+
     ctx.restore();
 
-    // 8. Освещение дня и ночи
+    // 9. Освещение дня и ночи
     let darkness = 0;
     if (state.minutes >= 1080) {
         darkness = Math.min(0.65, ((state.minutes - 1080) / 360) * 0.65);
@@ -1136,39 +1354,115 @@ function drawWorld(timestamp) {
     }
 }
 
-function drawCharacter(px, py, shirtColor, headTopColor, isPlayer, walkFrame, label = '') {
-    const bob = Math.abs(Math.sin(walkFrame)) * 3;
+function drawDetailedCharacter({
+    x, y, dir, walkFrame, shirtColor, pantsColor, hairColor,
+    isPlayer, actionProgress, toolId, label
+}) {
+    const bob = walkFrame > 0 ? Math.abs(Math.sin(walkFrame)) * 3 : 0;
+    const legSwing = walkFrame > 0 ? Math.sin(walkFrame) * 5 : 0;
+    const swingAngle = actionProgress > 0 ? Math.sin(actionProgress * Math.PI) * 1.15 - 0.45 : 0;
 
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    // Тень под ногами
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(px + 24, py + 44, 14, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 24, y + 44, 14, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = shirtColor;
-    ctx.fillRect(px + 14, py + 22 - bob, 20, 18);
+    // Ноги
+    ctx.fillStyle = pantsColor;
+    ctx.fillRect(x + 16, y + 34 + legSwing * 0.5, 6, 9 - legSwing * 0.3);
+    ctx.fillRect(x + 26, y + 34 - legSwing * 0.5, 6, 9 + legSwing * 0.3);
 
+    // Торс
+    ctx.fillStyle = shirtColor;
+    ctx.beginPath();
+    ctx.roundRect(x + 14, y + 21 - bob, 20, 15, 4);
+    ctx.fill();
+
+    // Руки
+    ctx.fillStyle = shirtColor;
+    ctx.fillRect(x + 10, y + 22 - bob - legSwing * 0.4, 5, 11);
     ctx.fillStyle = '#f5cba7';
     ctx.beginPath();
-    ctx.arc(px + 24, py + 15 - bob, 11, 0, Math.PI * 2);
+    ctx.arc(x + 12.5, y + 33 - bob - legSwing * 0.4, 3, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = headTopColor;
-    if (isPlayer) {
+    // Правая рука + анимация инструмента
+    ctx.save();
+    ctx.translate(x + 35, y + 24 - bob);
+    ctx.rotate(swingAngle);
+    ctx.fillStyle = shirtColor;
+    ctx.fillRect(-2, -2, 5, 11);
+    ctx.fillStyle = '#f5cba7';
+    ctx.beginPath();
+    ctx.arc(0.5, 9, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (actionProgress > 0 && toolId) {
+        if (toolId === 'hoe' || toolId === 'axe') {
+            // Рукоять и лезвие
+            ctx.strokeStyle = '#7f4f24';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(0, 8);
+            ctx.lineTo(14, -10);
+            ctx.stroke();
+
+            ctx.fillStyle = toolId === 'axe' ? '#bdc3c7' : '#95a5a6';
+            ctx.fillRect(10, -14, 10, 6);
+        } else if (toolId === 'can') {
+            ctx.fillStyle = '#5dade2';
+            ctx.fillRect(2, 2, 12, 9);
+            ctx.fillRect(12, 0, 5, 3);
+        }
+    }
+    ctx.restore();
+
+    // Голова
+    ctx.fillStyle = '#f5cba7';
+    ctx.beginPath();
+    ctx.arc(x + 24, y + 14 - bob, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Глаза по направлению взгляда
+    ctx.fillStyle = '#2c3e50';
+    let eyeOffsetX = 0;
+    let eyeOffsetY = 1;
+    if (dir === 'left') eyeOffsetX = -4;
+    else if (dir === 'right') eyeOffsetX = 4;
+    else if (dir === 'up') eyeOffsetY = -10; // спиной
+
+    if (dir !== 'up') {
         ctx.beginPath();
-        ctx.ellipse(px + 24, py + 9 - bob, 16, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillRect(px + 15, py + 2 - bob, 18, 7);
-    } else {
-        ctx.beginPath();
-        ctx.arc(px + 24, py + 11 - bob, 11, Math.PI, 0);
+        ctx.arc(x + 20.5 + eyeOffsetX, y + 14 - bob + eyeOffsetY, 1.8, 0, Math.PI * 2);
+        ctx.arc(x + 27.5 + eyeOffsetX, y + 14 - bob + eyeOffsetY, 1.8, 0, Math.PI * 2);
         ctx.fill();
     }
 
+    // Шляпа игрока или причёска NPC
+    ctx.fillStyle = hairColor;
+    if (isPlayer) {
+        ctx.beginPath();
+        ctx.ellipse(x + 24, y + 8 - bob, 16, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e67e22';
+        ctx.fillRect(x + 15, y + 1 - bob, 18, 7);
+    } else {
+        ctx.beginPath();
+        ctx.arc(x + 24, y + 11 - bob, 11.5, Math.PI, 0);
+        ctx.fill();
+        // Боковые пряди
+        ctx.fillRect(x + 12.5, y + 10 - bob, 4, 9);
+        ctx.fillRect(x + 31.5, y + 10 - bob, 4, 9);
+    }
+
     if (label) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(x + 2, y - 16, 44, 14);
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(label, px + 24, py - 6);
+        ctx.fillText(label, x + 24, y - 5);
         ctx.textAlign = 'left';
     }
 }
